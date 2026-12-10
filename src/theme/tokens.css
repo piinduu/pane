@@ -1,0 +1,28 @@
+:root {
+  color-scheme: light dark;
+
+  --font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-size: 13px;
+
+  --text: rgb(0 0 0 / 0.88);
+  --text-secondary: rgb(0 0 0 / 0.6);
+
+  --glass-tint: rgb(255 255 255 / 0.18);
+  --glass-border: rgb(255 255 255 / 0.35);
+  --glass-solid: rgb(243 243 243);
+
+  --menubar-height: 32px;
+  --dock-radius: 18px;
+  --dock-padding: 6px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: rgb(255 255 255 / 0.92);
+    --text-secondary: rgb(255 255 255 / 0.6);
+
+    --glass-tint: rgb(0 0 0 / 0.18);
+    --glass-border: rgb(255 255 255 / 0.12);
+    --glass-solid: rgb(32 32 32);
+  }
+}
