@@ -1,0 +1,28 @@
+[package]
+name = "pane"
+version = "0.1.0"
+description = "A lightweight macOS-style desktop shell for Windows 11"
+authors = ["piinduu"]
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[lib]
+name = "pane_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = [] }
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-autostart = "2.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
