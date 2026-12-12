@@ -3,29 +3,86 @@ mod fullscreen;
 mod menubar;
 mod monitor;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use tauri::{AppHandle, Manager};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
+
+// Windows sends several display messages per change, and DPI and work areas settle a bit later.
+const DISPLAY_SETTLE_MS: u32 = 300;
+
+const EVENTS: appbar::Events = appbar::Events {
+    fullscreen: on_fullscreen_changed,
+    display: on_display_changed,
+};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
 thread_local! {
     static HIDDEN: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    static DISPLAY_TIMER: Cell<usize> = const { Cell::new(0) };
+    static SYNCING: Cell<bool> = const { Cell::new(false) };
+    static SYNC_AGAIN: Cell<bool> = const { Cell::new(false) };
 }
 
-pub fn setup(app: &AppHandle) -> tauri::Result<()> {
+pub fn setup(app: &AppHandle) {
     APP.get_or_init(|| app.clone());
-    menubar::create_all(app)?;
     fullscreen::watch(on_fullscreen_changed);
-    on_fullscreen_changed();
-    Ok(())
+    sync_monitors();
 }
 
 pub fn teardown(app: &AppHandle) {
+    let timer = DISPLAY_TIMER.take();
+    if timer != 0 {
+        let _ = unsafe { KillTimer(None, timer) };
+    }
     fullscreen::unwatch();
     menubar::destroy_all(app);
+}
+
+// Creating a WebView pumps messages while it waits, so a display timer can fire in the middle of
+// a sync. Running a second sync there would create the same window twice.
+fn sync_monitors() {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    if SYNCING.replace(true) {
+        SYNC_AGAIN.set(true);
+        return;
+    }
+    menubar::sync(app, EVENTS);
+    SYNCING.set(false);
+
+    if SYNC_AGAIN.take() {
+        on_display_changed();
+    }
+    on_fullscreen_changed();
+}
+
+// Runs inside a menu bar's window procedure, which must not destroy that same window, so the
+// work goes to a thread timer that the event loop runs later.
+fn on_display_changed() {
+    let timer = unsafe {
+        SetTimer(
+            None,
+            DISPLAY_TIMER.get(),
+            DISPLAY_SETTLE_MS,
+            Some(on_display_settled),
+        )
+    };
+    if timer == 0 {
+        eprintln!("display changes could not be scheduled");
+    }
+    DISPLAY_TIMER.set(timer);
+}
+
+unsafe extern "system" fn on_display_settled(_window: HWND, _msg: u32, timer: usize, _time: u32) {
+    let _ = unsafe { KillTimer(None, timer) };
+    DISPLAY_TIMER.set(0);
+    sync_monitors();
 }
 
 fn on_fullscreen_changed() {
@@ -39,9 +96,15 @@ fn on_fullscreen_changed() {
             continue;
         };
         let cover = covered.contains(&monitor::of(hwnd));
+        let visible = window.is_visible().unwrap_or(false);
+        // A visible window was not hidden by us. This also clears the label of a destroyed bar
+        // when a new one takes it.
+        if visible {
+            HIDDEN.with_borrow_mut(|hidden| hidden.remove(&label));
+        }
         let hidden_by_us = HIDDEN.with_borrow(|hidden| hidden.contains(&label));
 
-        let result = if cover && !hidden_by_us && window.is_visible().unwrap_or(false) {
+        let result = if cover && visible {
             HIDDEN.with_borrow_mut(|hidden| hidden.insert(label.clone()));
             window.hide()
         } else if !cover && hidden_by_us {

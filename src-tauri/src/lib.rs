@@ -11,7 +11,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .invoke_handler(tauri::generate_handler![])
         .setup(|app| {
-            desktop::setup(app.handle())?;
+            desktop::setup(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())

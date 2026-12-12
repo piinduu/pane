@@ -1,21 +1,46 @@
 use tauri::{
     AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
 };
-use windows::Win32::Foundation::RECT;
+use windows::Win32::Foundation::{HWND, RECT};
 
 use super::appbar;
 
 const HEIGHT: f64 = 32.0;
 const LABEL_PREFIX: &str = "menubar-";
 
-pub fn create_all(app: &AppHandle) -> tauri::Result<()> {
-    for (index, monitor) in app.available_monitors()?.iter().enumerate() {
-        if let Err(error) = create(app, index, monitor) {
-            destroy_all(app);
-            return Err(error);
+pub fn sync(app: &AppHandle, events: appbar::Events) {
+    let monitors = match app.available_monitors() {
+        Ok(monitors) => monitors,
+        Err(error) => {
+            eprintln!("monitors could not be listed: {error}");
+            return;
+        }
+    };
+    // Display changes reach Pane through the menu bars, so at least one has to survive a moment
+    // in which Windows lists no monitors.
+    if monitors.is_empty() {
+        return;
+    }
+    let wanted: Vec<String> = monitors.iter().map(label).collect();
+
+    for (label, window) in app.webview_windows() {
+        if !label.starts_with(LABEL_PREFIX) || wanted.contains(&label) {
+            continue;
+        }
+        if let Err(error) = window.destroy() {
+            eprintln!("{label} could not be destroyed: {error}");
         }
     }
-    Ok(())
+
+    for (monitor, label) in monitors.iter().zip(wanted) {
+        let result = match app.get_webview_window(&label) {
+            Some(window) => window.hwnd().map(|hwnd| place(hwnd, &label, monitor)),
+            None => create(app, &label, monitor, events),
+        };
+        if let Err(error) = result {
+            eprintln!("{label} could not be set up: {error}");
+        }
+    }
 }
 
 pub fn destroy_all(app: &AppHandle) {
@@ -29,38 +54,59 @@ pub fn destroy_all(app: &AppHandle) {
     }
 }
 
-fn create(app: &AppHandle, index: usize, monitor: &Monitor) -> tauri::Result<()> {
-    let window = WebviewWindowBuilder::new(
-        app,
-        format!("{LABEL_PREFIX}{index}"),
-        WebviewUrl::App("menubar.html".into()),
-    )
-    .title("Pane menu bar")
-    .decorations(false)
-    .transparent(true)
-    .shadow(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .resizable(false)
-    .focused(false)
-    .focusable(false)
-    .visible(false)
-    .build()?;
+fn create(
+    app: &AppHandle,
+    label: &str,
+    monitor: &Monitor,
+    events: appbar::Events,
+) -> tauri::Result<()> {
+    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App("menubar.html".into()))
+        .title("Pane menu bar")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .focusable(false)
+        .visible(false)
+        .build()?;
 
-    let hwnd = window.hwnd()?;
-    if !appbar::register(hwnd, super::on_fullscreen_changed) {
-        eprintln!("{} could not be registered as an AppBar", window.label());
+    let result = window.hwnd().and_then(|hwnd| {
+        if !appbar::register(hwnd, events) {
+            eprintln!("{label} could not be registered as an AppBar");
+        }
+        place(hwnd, label, monitor);
+        window.show()
+    });
+    // A half-built bar would be reused as is by every later sync, so remove it to retry instead.
+    if result.is_err() {
+        let _ = window.destroy();
     }
+    result
+}
 
+fn place(hwnd: HWND, label: &str, monitor: &Monitor) {
     if let Err(error) = appbar::dock_top(
         hwnd,
         monitor_rect(*monitor.position(), *monitor.size()),
         bar_height(monitor.scale_factor()),
     ) {
-        eprintln!("{} could not be placed: {error}", window.label());
+        eprintln!("{label} could not be placed: {error}");
     }
+}
 
-    window.show()
+fn label(monitor: &Monitor) -> String {
+    label_for(monitor.name().map(String::as_str), *monitor.position())
+}
+
+fn label_for(device: Option<&str>, position: PhysicalPosition<i32>) -> String {
+    let id = match device {
+        Some(device) => device.chars().filter(char::is_ascii_alphanumeric).collect(),
+        None => format!("{}_{}", position.x, position.y),
+    };
+    format!("{LABEL_PREFIX}{id}")
 }
 
 fn monitor_rect(position: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> RECT {
@@ -79,6 +125,20 @@ fn bar_height(scale_factor: f64) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn label_comes_from_the_monitor_device_name() {
+        let label = label_for(Some(r"\\.\DISPLAY2"), PhysicalPosition::new(-1920, 0));
+
+        assert_eq!(label, "menubar-DISPLAY2");
+    }
+
+    #[test]
+    fn label_falls_back_to_the_monitor_position() {
+        let label = label_for(None, PhysicalPosition::new(-1920, 0));
+
+        assert_eq!(label, "menubar--1920_0");
+    }
 
     #[test]
     fn monitor_rect_covers_the_whole_monitor() {

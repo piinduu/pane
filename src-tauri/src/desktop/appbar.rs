@@ -10,7 +10,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     RegisterWindowMessageW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
-    WINDOWPOS, WM_ACTIVATE, WM_APP, WM_NCDESTROY, WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING,
+    WINDOWPOS, WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_NCDESTROY,
+    WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING,
 };
 use windows::core::w;
 
@@ -19,11 +20,15 @@ use super::monitor;
 pub const CALLBACK_MESSAGE: u32 = WM_APP + 1;
 const SUBCLASS_ID: usize = 1;
 
-pub type FullscreenHandler = fn();
+#[derive(Clone, Copy)]
+pub struct Events {
+    pub fullscreen: fn(),
+    pub display: fn(),
+}
 
 #[derive(Clone, Copy)]
 struct AppBar {
-    on_fullscreen: FullscreenHandler,
+    events: Events,
     dock: Option<Dock>,
 }
 
@@ -38,7 +43,7 @@ thread_local! {
     static APPBARS: RefCell<HashMap<usize, AppBar>> = RefCell::new(HashMap::new());
 }
 
-pub fn register(hwnd: HWND, on_fullscreen: FullscreenHandler) -> bool {
+pub fn register(hwnd: HWND, events: Events) -> bool {
     let announced = announce(hwnd);
     if !unsafe { SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, 0) }.as_bool() {
         if announced {
@@ -47,15 +52,19 @@ pub fn register(hwnd: HWND, on_fullscreen: FullscreenHandler) -> bool {
         return false;
     }
 
-    let bar = AppBar {
-        on_fullscreen,
-        dock: None,
-    };
+    let bar = AppBar { events, dock: None };
     APPBARS.with_borrow_mut(|bars| bars.insert(key(hwnd), bar));
     announced
 }
 
 pub fn dock_top(hwnd: HWND, monitor: RECT, height: i32) -> windows::core::Result<()> {
+    apply_dock(hwnd, monitor, height, true)
+}
+
+// Skipping an unchanged rect stops the loop where our ABM_SETPOS makes the shell send
+// ABN_POSCHANGED again. Display changes still force it, because the shell recalculates work
+// areas then even if our rect stays the same.
+fn apply_dock(hwnd: HWND, monitor: RECT, height: i32, force: bool) -> windows::core::Result<()> {
     let mut abd = APPBARDATA {
         uEdge: ABE_TOP,
         rc: RECT {
@@ -68,7 +77,7 @@ pub fn dock_top(hwnd: HWND, monitor: RECT, height: i32) -> windows::core::Result
     unsafe { SHAppBarMessage(ABM_QUERYPOS, &mut abd) };
     abd.rc.bottom = abd.rc.top + height;
     let requested = abd.rc;
-    if dock(hwnd).is_some_and(|dock| dock.requested == requested) {
+    if !force && dock(hwnd).is_some_and(|dock| dock.requested == requested) {
         return Ok(());
     }
 
@@ -141,6 +150,11 @@ unsafe extern "system" fn subclass_proc(
         WM_ACTIVATE => {
             unsafe { SHAppBarMessage(ABM_ACTIVATE, &mut data(hwnd)) };
         }
+        WM_DISPLAYCHANGE | WM_DPICHANGED => {
+            if let Some(bar) = appbar(hwnd) {
+                (bar.events.display)();
+            }
+        }
         CALLBACK_MESSAGE => on_shell_notification(hwnd, wparam.0 as u32),
         WM_NCDESTROY => remove(hwnd),
         msg if msg != 0 && msg == taskbar_created() => on_shell_restarted(hwnd),
@@ -156,7 +170,7 @@ fn on_shell_notification(hwnd: HWND, notification: u32) {
 
     match notification {
         ABN_POSCHANGED => redock(hwnd),
-        ABN_FULLSCREENAPP => (bar.on_fullscreen)(),
+        ABN_FULLSCREENAPP => (bar.events.fullscreen)(),
         _ => {}
     }
 }
@@ -174,7 +188,7 @@ fn on_shell_restarted(hwnd: HWND) {
     if let Some(height) = height {
         dock_on_current_monitor(hwnd, height);
     }
-    (bar.on_fullscreen)();
+    (bar.events.fullscreen)();
 }
 
 fn redock(hwnd: HWND) {
@@ -187,7 +201,7 @@ fn dock_on_current_monitor(hwnd: HWND, height: i32) {
     let Some(bounds) = monitor::rect(monitor::of(hwnd)) else {
         return;
     };
-    if let Err(error) = dock_top(hwnd, bounds, height) {
+    if let Err(error) = apply_dock(hwnd, bounds, height, false) {
         eprintln!("app bar could not be placed again: {error}");
     }
 }
