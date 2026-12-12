@@ -48,7 +48,7 @@ fn create(app: &AppHandle, index: usize, monitor: &Monitor) -> tauri::Result<()>
     .build()?;
 
     let hwnd = window.hwnd()?;
-    if !appbar::register(hwnd) {
+    if !appbar::register(hwnd, super::on_fullscreen_changed) {
         eprintln!("{} could not be registered as an AppBar", window.label());
     }
 
