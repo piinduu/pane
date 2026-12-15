@@ -8,18 +8,20 @@ use super::appbar;
 const HEIGHT: f64 = 32.0;
 const LABEL_PREFIX: &str = "menubar-";
 
-pub fn sync(app: &AppHandle, events: appbar::Events) {
+/// Returns the labels of the bars it destroyed.
+pub fn sync(app: &AppHandle, events: appbar::Events) -> Vec<String> {
+    let mut destroyed = Vec::new();
     let monitors = match app.available_monitors() {
         Ok(monitors) => monitors,
         Err(error) => {
             eprintln!("monitors could not be listed: {error}");
-            return;
+            return destroyed;
         }
     };
     // Windows can list no monitors for a moment during a change. The bars stay until the next
     // sync lists them again.
     if monitors.is_empty() {
-        return;
+        return destroyed;
     }
     let wanted: Vec<String> = monitors.iter().map(label).collect();
 
@@ -27,8 +29,9 @@ pub fn sync(app: &AppHandle, events: appbar::Events) {
         if !label.starts_with(LABEL_PREFIX) || wanted.contains(&label) {
             continue;
         }
-        if let Err(error) = window.destroy() {
-            eprintln!("{label} could not be destroyed: {error}");
+        match window.destroy() {
+            Ok(()) => destroyed.push(label),
+            Err(error) => eprintln!("{label} could not be destroyed: {error}"),
         }
     }
 
@@ -41,6 +44,7 @@ pub fn sync(app: &AppHandle, events: appbar::Events) {
             eprintln!("{label} could not be set up: {error}");
         }
     }
+    destroyed
 }
 
 pub fn destroy_all(app: &AppHandle) {

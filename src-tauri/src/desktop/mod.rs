@@ -77,7 +77,10 @@ fn sync_monitors() {
         SYNC_AGAIN.set(true);
         return;
     }
-    menubar::sync(app, EVENTS);
+    // A bar recreated later with the same label must not be shown just because the old one was
+    // hidden by us, before it has been registered and placed.
+    let destroyed = menubar::sync(app, EVENTS);
+    HIDDEN.with_borrow_mut(|hidden| hidden.retain(|label| !destroyed.contains(label)));
     SYNCING.set(false);
 
     if SYNC_AGAIN.take() {
@@ -121,8 +124,7 @@ fn on_fullscreen_changed() {
         };
         let cover = covered.contains(&monitor::of(hwnd));
         let visible = window.is_visible().unwrap_or(false);
-        // A visible window was not hidden by us. This also clears the label of a destroyed bar
-        // when a new one takes it.
+        // A visible window was not hidden by us.
         if visible {
             HIDDEN.with_borrow_mut(|hidden| hidden.remove(&label));
         }
