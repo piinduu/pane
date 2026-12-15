@@ -1,4 +1,5 @@
 mod appbar;
+mod display;
 mod fullscreen;
 mod menubar;
 mod monitor;
@@ -13,6 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
 // Windows sends several display messages per change, and DPI and work areas settle a bit later.
 const DISPLAY_SETTLE_MS: u32 = 300;
+const DOCK_LABEL: &str = "dock";
 
 /// WebView2 arguments for every Pane window. All webviews share one browser process and profile,
 /// so they must use exactly the same arguments or creating the next one fails.
@@ -38,16 +40,31 @@ thread_local! {
 pub fn setup(app: &AppHandle) {
     APP.get_or_init(|| app.clone());
     fullscreen::watch(on_fullscreen_changed);
+    watch_display_from_dock(app);
     sync_monitors();
 }
 
 pub fn teardown(app: &AppHandle) {
+    display::unwatch();
     let timer = DISPLAY_TIMER.take();
     if timer != 0 {
         let _ = unsafe { KillTimer(None, timer) };
     }
     fullscreen::unwatch();
     menubar::destroy_all(app);
+}
+
+// The menu bars hear display changes too, but there can be none of them (no monitors listed at
+// startup, every bar failing to be created), and then no later change would ever sync them.
+// The dock always exists.
+fn watch_display_from_dock(app: &AppHandle) {
+    let watched = app
+        .get_webview_window(DOCK_LABEL)
+        .and_then(|dock| dock.hwnd().ok())
+        .is_some_and(|hwnd| display::watch(hwnd, on_display_changed));
+    if !watched {
+        eprintln!("display changes cannot be watched from the dock");
+    }
 }
 
 // Creating a WebView pumps messages while it waits, so a display timer can fire in the middle of

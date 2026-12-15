@@ -16,8 +16,8 @@ pub fn sync(app: &AppHandle, events: appbar::Events) {
             return;
         }
     };
-    // Display changes reach Pane through the menu bars, so at least one has to survive a moment
-    // in which Windows lists no monitors.
+    // Windows can list no monitors for a moment during a change. The bars stay until the next
+    // sync lists them again.
     if monitors.is_empty() {
         return;
     }
