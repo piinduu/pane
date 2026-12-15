@@ -51,7 +51,7 @@ pub fn teardown(app: &AppHandle) {
         let _ = unsafe { KillTimer(None, timer) };
     }
     fullscreen::unwatch();
-    menubar::destroy_all(app);
+    menubar::unregister_all(app);
 }
 
 // The menu bars hear display changes too, but there can be none of them (no monitors listed at
@@ -89,7 +89,7 @@ fn sync_monitors() {
     on_fullscreen_changed();
 }
 
-// Runs inside a menu bar's window procedure, which must not destroy that same window, so the
+// Runs inside a window procedure, and a menu bar must not destroy itself from its own, so the
 // work goes to a thread timer that the event loop runs later.
 fn on_display_changed() {
     let timer = unsafe {

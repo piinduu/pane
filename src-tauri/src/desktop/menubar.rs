@@ -47,7 +47,7 @@ pub fn sync(app: &AppHandle, events: appbar::Events) -> Vec<String> {
     destroyed
 }
 
-pub fn destroy_all(app: &AppHandle) {
+pub fn unregister_all(app: &AppHandle) {
     for (label, window) in app.webview_windows() {
         if !label.starts_with(LABEL_PREFIX) {
             continue;
