@@ -6,9 +6,9 @@ use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE,
-    GetForegroundWindow, GetShellWindow, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, OBJID_WINDOW,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_CAPTION, WS_EX_TOOLWINDOW, WS_THICKFRAME,
+    GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+    IsIconic, IsWindow, IsWindowVisible, IsZoomed, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WS_CAPTION, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_THICKFRAME,
 };
 
 use super::monitor;
@@ -180,11 +180,25 @@ fn is_cloaked(window: HWND) -> bool {
 }
 
 fn is_shell_ui(window: HWND) -> bool {
-    let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
-    if style & WS_EX_TOOLWINDOW.0 != 0 {
-        return true;
-    }
-    process_of(window) == process_of(unsafe { GetShellWindow() })
+    let ex_style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
+    is_shell_surface(&class_name(window), ex_style)
+}
+
+// Matched by window and not by process: File Explorer windows run in the shell's explorer.exe,
+// while Start, Search and notifications run in their own hosts. The taskbars, Task View, Alt+Tab,
+// Quick Settings and widgets are tool windows; Start, Search and notifications are topmost
+// CoreWindows, unlike the CoreWindow of a regular Store app.
+fn is_shell_surface(class: &str, ex_style: u32) -> bool {
+    ex_style & WS_EX_TOOLWINDOW.0 != 0
+        || matches!(class, "Progman" | "WorkerW")
+        || (class == "Windows.UI.Core.CoreWindow" && ex_style & WS_EX_TOPMOST.0 != 0)
+}
+
+fn class_name(window: HWND) -> String {
+    // Longer class names are cut off, which is fine: none of the ones we look for is that long.
+    let mut buffer = [0u16; 64];
+    let len = unsafe { GetClassNameW(window, &mut buffer) };
+    String::from_utf16_lossy(&buffer[..len.max(0) as usize])
 }
 
 fn process_of(window: HWND) -> u32 {
@@ -242,5 +256,35 @@ mod tests {
     #[test]
     fn a_framed_window_that_is_not_maximized_can_be_fullscreen() {
         assert!(!is_framed_maximized(false, WS_CAPTION.0 | WS_THICKFRAME.0));
+    }
+
+    #[test]
+    fn tool_windows_are_shell_ui() {
+        assert!(is_shell_surface("Shell_TrayWnd", WS_EX_TOOLWINDOW.0));
+        assert!(is_shell_surface(
+            "XamlExplorerHostIslandWindow",
+            WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0
+        ));
+    }
+
+    #[test]
+    fn the_desktop_is_shell_ui() {
+        assert!(is_shell_surface("Progman", 0));
+        assert!(is_shell_surface("WorkerW", 0));
+    }
+
+    #[test]
+    fn start_and_search_are_shell_ui() {
+        assert!(is_shell_surface(
+            "Windows.UI.Core.CoreWindow",
+            WS_EX_TOPMOST.0
+        ));
+    }
+
+    #[test]
+    fn file_explorer_and_store_apps_are_not_shell_ui() {
+        assert!(!is_shell_surface("CabinetWClass", 0));
+        assert!(!is_shell_surface("Windows.UI.Core.CoreWindow", 0));
+        assert!(!is_shell_surface("ApplicationFrameWindow", 0));
     }
 }
