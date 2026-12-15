@@ -5,10 +5,10 @@ use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE,
+    EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE,
     GetForegroundWindow, GetShellWindow, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, OBJID_WINDOW,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_EX_TOOLWINDOW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, OBJID_WINDOW,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_CAPTION, WS_EX_TOOLWINDOW, WS_THICKFRAME,
 };
 
 use super::monitor;
@@ -139,6 +139,10 @@ fn filled_monitor(window: HWND) -> Option<HMONITOR> {
     if !shown || is_cloaked(window) || is_shell_ui(window) {
         return None;
     }
+    let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
+    if is_framed_maximized(unsafe { IsZoomed(window) }.as_bool(), style) {
+        return None;
+    }
 
     let mut rect = RECT::default();
     unsafe { GetWindowRect(window, &mut rect) }.ok()?;
@@ -153,6 +157,13 @@ fn covers(rect: RECT, bounds: RECT) -> bool {
         && rect.top <= bounds.top
         && rect.right >= bounds.right
         && rect.bottom >= bounds.bottom
+}
+
+// A maximized window with a frame overhangs the monitor by its invisible borders. Right after a
+// shell change it also fills the whole monitor until Explorer moves it below the app bars, and
+// nothing tells us when that happens.
+fn is_framed_maximized(zoomed: bool, style: u32) -> bool {
+    zoomed && (style & WS_CAPTION.0 == WS_CAPTION.0 || style & WS_THICKFRAME.0 != 0)
 }
 
 fn is_cloaked(window: HWND) -> bool {
@@ -184,6 +195,8 @@ fn process_of(window: HWND) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::UI::WindowsAndMessaging::WS_POPUP;
+
     use super::*;
 
     const MONITOR: RECT = RECT {
@@ -213,5 +226,21 @@ mod tests {
     fn a_maximized_window_below_the_menu_bar_does_not_cover_it() {
         let rect = RECT { top: 32, ..MONITOR };
         assert!(!covers(rect, MONITOR));
+    }
+
+    #[test]
+    fn a_maximized_window_with_a_frame_is_not_fullscreen() {
+        assert!(is_framed_maximized(true, WS_CAPTION.0 | WS_THICKFRAME.0));
+        assert!(is_framed_maximized(true, WS_THICKFRAME.0));
+    }
+
+    #[test]
+    fn a_maximized_borderless_window_can_be_fullscreen() {
+        assert!(!is_framed_maximized(true, WS_POPUP.0));
+    }
+
+    #[test]
+    fn a_framed_window_that_is_not_maximized_can_be_fullscreen() {
+        assert!(!is_framed_maximized(false, WS_CAPTION.0 | WS_THICKFRAME.0));
     }
 }
