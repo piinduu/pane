@@ -17,7 +17,7 @@ use super::monitor;
 struct FullscreenApp {
     window: HWND,
     monitor: HMONITOR,
-    hook: HWINEVENTHOOK,
+    hooks: [HWINEVENTHOOK; 2],
 }
 
 thread_local! {
@@ -28,7 +28,7 @@ thread_local! {
 
 pub fn watch(on_change: fn()) {
     ON_CHANGE.set(Some(on_change));
-    match hook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, 0) {
+    match hook(EVENT_SYSTEM_FOREGROUND, 0) {
         Some(foreground) => FOREGROUND_HOOK.set(Some(foreground)),
         None => eprintln!("foreground changes cannot be watched"),
     }
@@ -39,7 +39,7 @@ pub fn unwatch() {
         unhook(foreground);
     }
     for app in APPS.take() {
-        unhook(app.hook);
+        app.hooks.into_iter().for_each(unhook);
     }
 }
 
@@ -67,14 +67,25 @@ pub fn refresh() -> Vec<HMONITOR> {
     })
 }
 
+// One hook per event: the range from DESTROY to HIDE also takes in SHOW, which fires for every
+// tooltip and menu of the app and would wake Pane for nothing.
 fn track(apps: &mut Vec<FullscreenApp>, window: HWND, monitor: HMONITOR) {
-    let Some(hook) = hook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, process_of(window)) else {
+    // A process id of 0 means the window is already gone, and a hook on it would watch them all.
+    let process = process_of(window);
+    if process == 0 {
+        return;
+    }
+    let Some(destroy) = hook(EVENT_OBJECT_DESTROY, process) else {
+        return;
+    };
+    let Some(hide) = hook(EVENT_OBJECT_HIDE, process) else {
+        unhook(destroy);
         return;
     };
     apps.push(FullscreenApp {
         window,
         monitor,
-        hook,
+        hooks: [destroy, hide],
     });
 }
 
@@ -82,7 +93,7 @@ fn forget(apps: &mut Vec<FullscreenApp>, gone: impl Fn(&FullscreenApp) -> bool) 
     apps.retain(|app| {
         let keep = !gone(app);
         if !keep {
-            unhook(app.hook);
+            app.hooks.into_iter().for_each(unhook);
         }
         keep
     });
@@ -92,11 +103,11 @@ fn monitors(apps: &[FullscreenApp]) -> Vec<HMONITOR> {
     apps.iter().map(|app| app.monitor).collect()
 }
 
-fn hook(first: u32, last: u32, process: u32) -> Option<HWINEVENTHOOK> {
+fn hook(event: u32, process: u32) -> Option<HWINEVENTHOOK> {
     let hook = unsafe {
         SetWinEventHook(
-            first,
-            last,
+            event,
+            event,
             None,
             Some(on_event),
             process,
