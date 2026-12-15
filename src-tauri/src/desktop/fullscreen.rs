@@ -151,16 +151,26 @@ fn filled_monitor(window: HWND) -> Option<HMONITOR> {
         return None;
     }
     let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
-    if is_framed_maximized(unsafe { IsZoomed(window) }.as_bool(), style) {
-        return None;
-    }
+    let framed_maximized = is_framed_maximized(unsafe { IsZoomed(window) }.as_bool(), style);
 
     let mut rect = RECT::default();
     unsafe { GetWindowRect(window, &mut rect) }.ok()?;
     let monitor = monitor::of(window);
     let bounds = monitor::rect(monitor)?;
 
-    covers(rect, bounds).then_some(monitor)
+    fills(rect, bounds, framed_maximized).then_some(monitor)
+}
+
+// A maximized window with a frame overhangs the monitor by its invisible borders. Right after a
+// shell change it covers the whole monitor that way until Explorer moves it below the app bars,
+// and nothing tells us when that happens. Only one that fits the monitor exactly has dropped its
+// borders to go fullscreen (a Store app entering fullscreen from maximized, for example).
+fn fills(rect: RECT, bounds: RECT, framed_maximized: bool) -> bool {
+    if framed_maximized {
+        rect == bounds
+    } else {
+        covers(rect, bounds)
+    }
 }
 
 fn covers(rect: RECT, bounds: RECT) -> bool {
@@ -170,9 +180,6 @@ fn covers(rect: RECT, bounds: RECT) -> bool {
         && rect.bottom >= bounds.bottom
 }
 
-// A maximized window with a frame overhangs the monitor by its invisible borders. Right after a
-// shell change it also fills the whole monitor until Explorer moves it below the app bars, and
-// nothing tells us when that happens.
 fn is_framed_maximized(zoomed: bool, style: u32) -> bool {
     zoomed && (style & WS_CAPTION.0 == WS_CAPTION.0 || style & WS_THICKFRAME.0 != 0)
 }
@@ -238,13 +245,7 @@ mod tests {
 
     #[test]
     fn a_window_larger_than_the_monitor_covers_it() {
-        let rect = RECT {
-            left: -8,
-            top: -8,
-            right: 2568,
-            bottom: 1448,
-        };
-        assert!(covers(rect, MONITOR));
+        assert!(covers(OVERHANGING, MONITOR));
     }
 
     #[test]
@@ -253,20 +254,34 @@ mod tests {
         assert!(!covers(rect, MONITOR));
     }
 
+    const OVERHANGING: RECT = RECT {
+        left: -8,
+        top: -8,
+        right: 2568,
+        bottom: 1448,
+    };
+
     #[test]
-    fn a_maximized_window_with_a_frame_is_not_fullscreen() {
+    fn maximized_windows_with_a_frame_are_framed_maximized() {
         assert!(is_framed_maximized(true, WS_CAPTION.0 | WS_THICKFRAME.0));
         assert!(is_framed_maximized(true, WS_THICKFRAME.0));
-    }
-
-    #[test]
-    fn a_maximized_borderless_window_can_be_fullscreen() {
         assert!(!is_framed_maximized(true, WS_POPUP.0));
+        assert!(!is_framed_maximized(false, WS_CAPTION.0 | WS_THICKFRAME.0));
     }
 
     #[test]
-    fn a_framed_window_that_is_not_maximized_can_be_fullscreen() {
-        assert!(!is_framed_maximized(false, WS_CAPTION.0 | WS_THICKFRAME.0));
+    fn a_framed_maximized_window_overhanging_the_monitor_does_not_fill_it() {
+        assert!(!fills(OVERHANGING, MONITOR, true));
+    }
+
+    #[test]
+    fn a_framed_maximized_window_that_fits_the_monitor_fills_it() {
+        assert!(fills(MONITOR, MONITOR, true));
+    }
+
+    #[test]
+    fn a_borderless_window_overhanging_the_monitor_fills_it() {
+        assert!(fills(OVERHANGING, MONITOR, false));
     }
 
     #[test]
