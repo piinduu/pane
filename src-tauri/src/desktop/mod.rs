@@ -54,9 +54,8 @@ pub fn teardown(app: &AppHandle) {
     menubar::unregister_all(app);
 }
 
-// The menu bars hear display changes too, but there can be none of them (no monitors listed at
-// startup, every bar failing to be created), and then no later change would ever sync them.
-// The dock always exists.
+// The menu bars hear display changes too, but there can be none of them (Windows listing no
+// monitors at startup), and then no later change would ever sync them. The dock always exists.
 fn watch_display_from_dock(app: &AppHandle) {
     let watched = app
         .get_webview_window(DOCK_LABEL)
