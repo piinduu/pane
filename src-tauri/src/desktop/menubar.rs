@@ -64,8 +64,17 @@ fn create(
     monitor: &Monitor,
     events: appbar::Events,
 ) -> tauri::Result<()> {
+    // Created on its own monitor, so that docking it there does not move it across a DPI change
+    // (WM_DPICHANGED would start a whole new sync). The builder only takes logical values, and
+    // tao picks the monitor whose own scale turns them back into that monitor's origin.
+    let scale = monitor.scale_factor();
+    let position = monitor.position().to_logical::<f64>(scale);
+    let width = monitor.size().to_logical::<f64>(scale).width;
+
     let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App("menubar.html".into()))
         .title("Pane menu bar")
+        .position(position.x, position.y)
+        .inner_size(width, HEIGHT)
         .decorations(false)
         .transparent(true)
         .shadow(false)
