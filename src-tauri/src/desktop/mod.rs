@@ -14,6 +14,13 @@ use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 // Windows sends several display messages per change, and DPI and work areas settle a bit later.
 const DISPLAY_SETTLE_MS: u32 = 300;
 
+/// WebView2 arguments for every Pane window. All webviews share one browser process and profile,
+/// so they must use exactly the same arguments or creating the next one fails.
+/// The first flag is Tauri's default, which any custom value replaces. One renderer for all
+/// windows saves ~10 MB per extra window; the UI is light enough to share one JS thread.
+pub const BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --renderer-process-limit=1";
+
 const EVENTS: appbar::Events = appbar::Events {
     fullscreen: on_fullscreen_changed,
     display: on_display_changed,

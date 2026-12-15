@@ -71,6 +71,7 @@ fn create(
         .focused(false)
         .focusable(false)
         .visible(false)
+        .additional_browser_args(super::BROWSER_ARGS)
         .build()?;
 
     let result = window.hwnd().and_then(|hwnd| {

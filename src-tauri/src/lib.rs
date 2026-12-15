@@ -5,6 +5,12 @@ mod services;
 use tauri::{Manager, RunEvent, WindowEvent};
 
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    // The dock comes from tauri.conf.json; the menu bars get the same arguments in their builder.
+    for window in &mut context.config_mut().app.windows {
+        window.additional_browser_args = Some(desktop::BROWSER_ARGS.into());
+    }
+
     tauri::Builder::default()
         // Must be registered first so a second launch exits before creating any window.
         .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {}))
@@ -22,7 +28,7 @@ pub fn run() {
             desktop::setup(app.handle());
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to build Pane")
         .run(|app, event| {
             if let RunEvent::Exit = event {
