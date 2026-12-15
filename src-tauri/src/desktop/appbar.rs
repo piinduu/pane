@@ -180,9 +180,13 @@ fn on_shell_restarted(hwnd: HWND) {
         return;
     };
     // TaskbarCreated is also broadcast without a restart (for example when the taskbar changes
-    // DPI). ABM_NEW then fails because the bar is still registered, and docking again is still
-    // the right thing to do.
-    let _ = announce(hwnd);
+    // DPI), and ABM_NEW fails on a bar that is still registered. Removing it first makes a
+    // failure here a real one.
+    unsafe { SHAppBarMessage(ABM_REMOVE, &mut data(hwnd)) };
+    if !announce(hwnd) {
+        eprintln!("app bar could not be registered again after the shell restarted");
+        return;
+    }
     let height = bar.dock.map(|dock| dock.height);
     set_dock(hwnd, None);
     if let Some(height) = height {
