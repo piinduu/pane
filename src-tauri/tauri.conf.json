@@ -12,22 +12,6 @@
   "app": {
     "windows": [
       {
-        "label": "menubar",
-        "url": "menubar.html",
-        "title": "Pane menu bar",
-        "width": 1280,
-        "height": 32,
-        "x": 0,
-        "y": 0,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "focus": false
-      },
-      {
         "label": "dock",
         "url": "dock.html",
         "title": "Pane dock",
@@ -40,7 +24,8 @@
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "resizable": false,
-        "focus": false
+        "focus": false,
+        "focusable": false
       }
     ],
     "security": {

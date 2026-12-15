@@ -1,1 +1,145 @@
+mod appbar;
+mod display;
+mod fullscreen;
+mod menubar;
+mod monitor;
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::sync::OnceLock;
+
+use tauri::{AppHandle, Manager};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
+
+// Windows sends several display messages per change, and DPI and work areas settle a bit later.
+const DISPLAY_SETTLE_MS: u32 = 300;
+const DOCK_LABEL: &str = "dock";
+
+/// WebView2 arguments for every Pane window. All webviews share one browser process and profile,
+/// so they must use exactly the same arguments or creating the next one fails.
+/// The first flag is Tauri's default, which any custom value replaces. One renderer for all
+/// windows saves ~10 MB per extra window; the UI is light enough to share one JS thread.
+pub const BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --renderer-process-limit=1";
+
+const EVENTS: appbar::Events = appbar::Events {
+    fullscreen: on_fullscreen_changed,
+    display: on_display_changed,
+};
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+thread_local! {
+    static HIDDEN: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    static DISPLAY_TIMER: Cell<usize> = const { Cell::new(0) };
+    static SYNCING: Cell<bool> = const { Cell::new(false) };
+    static SYNC_AGAIN: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn setup(app: &AppHandle) {
+    APP.get_or_init(|| app.clone());
+    fullscreen::watch(on_fullscreen_changed);
+    watch_display_from_dock(app);
+    sync_monitors();
+}
+
+pub fn teardown(app: &AppHandle) {
+    display::unwatch();
+    let timer = DISPLAY_TIMER.take();
+    if timer != 0 {
+        let _ = unsafe { KillTimer(None, timer) };
+    }
+    fullscreen::unwatch();
+    menubar::unregister_all(app);
+}
+
+// The menu bars hear display changes too, but there can be none of them (Windows listing no
+// monitors at startup), and then no later change would ever sync them. The dock always exists.
+fn watch_display_from_dock(app: &AppHandle) {
+    let watched = app
+        .get_webview_window(DOCK_LABEL)
+        .and_then(|dock| dock.hwnd().ok())
+        .is_some_and(|hwnd| display::watch(hwnd, on_display_changed));
+    if !watched {
+        eprintln!("display changes cannot be watched from the dock");
+    }
+}
+
+// Creating a WebView pumps messages while it waits, so a display timer can fire in the middle of
+// a sync. Running a second sync there would create the same window twice.
+fn sync_monitors() {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    if SYNCING.replace(true) {
+        SYNC_AGAIN.set(true);
+        return;
+    }
+    // A bar recreated later with the same label must not be shown just because the old one was
+    // hidden by us, before it has been registered and placed.
+    let destroyed = menubar::sync(app, EVENTS);
+    HIDDEN.with_borrow_mut(|hidden| hidden.retain(|label| !destroyed.contains(label)));
+    SYNCING.set(false);
+
+    if SYNC_AGAIN.take() {
+        on_display_changed();
+    }
+    on_fullscreen_changed();
+}
+
+// Runs inside a window procedure, and a menu bar must not destroy itself from its own, so the
+// work goes to a thread timer that the event loop runs later.
+fn on_display_changed() {
+    let timer = unsafe {
+        SetTimer(
+            None,
+            DISPLAY_TIMER.get(),
+            DISPLAY_SETTLE_MS,
+            Some(on_display_settled),
+        )
+    };
+    if timer == 0 {
+        eprintln!("display changes could not be scheduled");
+    }
+    DISPLAY_TIMER.set(timer);
+}
+
+unsafe extern "system" fn on_display_settled(_window: HWND, _msg: u32, timer: usize, _time: u32) {
+    let _ = unsafe { KillTimer(None, timer) };
+    DISPLAY_TIMER.set(0);
+    sync_monitors();
+}
+
+fn on_fullscreen_changed() {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let covered = fullscreen::refresh();
+
+    for (label, window) in app.webview_windows() {
+        let Ok(hwnd) = window.hwnd() else {
+            continue;
+        };
+        let cover = covered.contains(&monitor::of(hwnd));
+        let visible = window.is_visible().unwrap_or(false);
+        // A visible window was not hidden by us.
+        if visible {
+            HIDDEN.with_borrow_mut(|hidden| hidden.remove(&label));
+        }
+        let hidden_by_us = HIDDEN.with_borrow(|hidden| hidden.contains(&label));
+
+        let result = if cover && visible {
+            HIDDEN.with_borrow_mut(|hidden| hidden.insert(label.clone()));
+            window.hide()
+        } else if !cover && hidden_by_us {
+            HIDDEN.with_borrow_mut(|hidden| hidden.remove(&label));
+            window.show()
+        } else {
+            Ok(())
+        };
+        if let Err(error) = result {
+            eprintln!("{label} could not change visibility: {error}");
+        }
+    }
+}
