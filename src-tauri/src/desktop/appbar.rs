@@ -179,10 +179,10 @@ fn on_shell_restarted(hwnd: HWND) {
     let Some(bar) = appbar(hwnd) else {
         return;
     };
-    if !announce(hwnd) {
-        eprintln!("app bar could not be registered again after the shell restarted");
-        return;
-    }
+    // TaskbarCreated is also broadcast without a restart (for example when the taskbar changes
+    // DPI). ABM_NEW then fails because the bar is still registered, and docking again is still
+    // the right thing to do.
+    let _ = announce(hwnd);
     let height = bar.dock.map(|dock| dock.height);
     set_dock(hwnd, None);
     if let Some(height) = height {
