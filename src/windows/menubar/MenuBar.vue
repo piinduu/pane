@@ -1,19 +1,68 @@
-<script setup lang="ts"></script>
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useBackdrop } from '@/composables/useBackdrop'
+
+const glass = useBackdrop()
+const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.url})` } : {}))
+</script>
 
 <template>
-  <header class="menubar">
+  <header
+    class="menubar"
+    :class="glass ? ['menubar--glass', `menubar--${glass.tone}`] : []"
+    :style="style"
+  >
     <span class="menubar__title">Pane</span>
   </header>
 </template>
 
 <style scoped>
 .menubar {
+  position: relative;
   display: flex;
   align-items: center;
   height: var(--menubar-height);
   padding: 0 12px;
-  background: var(--glass-tint);
+  background: var(--glass-solid);
   border-bottom: 1px solid var(--glass-border);
+}
+
+/* The wallpaper behind the bar, already blurred by Rust, with the tint on top. The filter runs
+   once on a still image. */
+.menubar--glass {
+  isolation: isolate;
+  background: none;
+}
+
+.menubar--glass::before,
+.menubar--glass::after {
+  content: '';
+  position: absolute;
+  /* Down to the bottom border, which would otherwise show the sharp wallpaper. */
+  inset: 0 0 -1px;
+  z-index: -1;
+}
+
+.menubar--glass::before {
+  background: var(--backdrop) center / 100% 100% no-repeat;
+  filter: saturate(var(--glass-saturation));
+}
+
+/* On glass the colours follow the wallpaper behind the bar, not the Windows theme. */
+.menubar--light {
+  color: var(--glass-light-text);
+}
+
+.menubar--light::after {
+  background: var(--glass-light-tint);
+}
+
+.menubar--dark {
+  color: var(--glass-dark-text);
+}
+
+.menubar--dark::after {
+  background: var(--glass-dark-tint);
 }
 
 .menubar__title {

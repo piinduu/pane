@@ -1,4 +1,5 @@
 mod appbar;
+mod backdrop;
 mod display;
 mod fullscreen;
 mod menubar;
@@ -11,6 +12,10 @@ use std::sync::OnceLock;
 use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
+
+use crate::services::wallpaper;
+
+pub use backdrop::Backdrops;
 
 // Windows sends several display messages per change, and DPI and work areas settle a bit later.
 const DISPLAY_SETTLE_MS: u32 = 300;
@@ -26,6 +31,7 @@ pub const BROWSER_ARGS: &str =
 const EVENTS: appbar::Events = appbar::Events {
     fullscreen: on_fullscreen_changed,
     display: on_display_changed,
+    moved: repaint_backdrops,
 };
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -41,7 +47,21 @@ pub fn setup(app: &AppHandle) {
     APP.get_or_init(|| app.clone());
     fullscreen::watch(on_fullscreen_changed);
     watch_display_from_dock(app);
+    watch_wallpaper(app);
     sync_monitors();
+}
+
+fn watch_wallpaper(app: &AppHandle) {
+    let app = app.clone();
+    // The watch runs on its own thread, and the windows are read on the main one.
+    let watched = wallpaper::watch(move || {
+        if let Err(error) = app.run_on_main_thread(repaint_backdrops) {
+            eprintln!("the backdrops could not be repainted: {error}");
+        }
+    });
+    if let Err(error) = watched {
+        eprintln!("wallpaper changes cannot be watched: {error}");
+    }
 }
 
 pub fn teardown(app: &AppHandle) {
@@ -80,12 +100,21 @@ fn sync_monitors() {
     // hidden by us, before it has been registered and placed.
     let destroyed = menubar::sync(app, EVENTS);
     HIDDEN.with_borrow_mut(|hidden| hidden.retain(|label| !destroyed.contains(label)));
+    backdrop::forget(app, &destroyed);
     SYNCING.set(false);
 
     if SYNC_AGAIN.take() {
         on_display_changed();
     }
+    // Any bar may have a new size or monitor, and so a different strip of wallpaper behind it.
+    backdrop::refresh(app);
     on_fullscreen_changed();
+}
+
+fn repaint_backdrops() {
+    if let Some(app) = APP.get() {
+        backdrop::refresh(app);
+    }
 }
 
 // Runs inside a window procedure, and a menu bar must not destroy itself from its own, so the

@@ -15,7 +15,8 @@ pub fn run() {
         // Must be registered first so a second launch exits before creating any window.
         .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {}))
         .plugin(tauri_plugin_autostart::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![])
+        .manage(desktop::Backdrops::default())
+        .invoke_handler(tauri::generate_handler![commands::backdrop])
         // Pane's windows are never closed one by one: a close request on any of them (taskkill,
         // WM_CLOSE) quits the whole app so it goes through RunEvent::Exit and its cleanup.
         .on_window_event(|window, event| {

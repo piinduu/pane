@@ -24,6 +24,8 @@ const SUBCLASS_ID: usize = 1;
 pub struct Events {
     pub fullscreen: fn(),
     pub display: fn(),
+    /// The shell moved the bar on its own, for example to make room for another app bar.
+    pub moved: fn(),
 }
 
 #[derive(Clone, Copy)]
@@ -205,8 +207,14 @@ fn dock_on_current_monitor(hwnd: HWND, height: i32) {
     let Some(bounds) = monitor::rect(monitor::of(hwnd)) else {
         return;
     };
+    let before = dock(hwnd).map(|dock| dock.rect);
     if let Err(error) = apply_dock(hwnd, bounds, height, false) {
         eprintln!("app bar could not be placed again: {error}");
+    }
+    if let Some(bar) = appbar(hwnd)
+        && bar.dock.map(|dock| dock.rect) != before
+    {
+        (bar.events.moved)();
     }
 }
 

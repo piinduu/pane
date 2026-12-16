@@ -13,7 +13,7 @@
   height: 100%;
   padding: var(--dock-padding);
   border-radius: var(--dock-radius);
-  background: var(--glass-tint);
+  background: var(--glass-solid);
   border: 1px solid var(--glass-border);
 }
 </style>
