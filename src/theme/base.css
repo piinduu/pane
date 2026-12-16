@@ -12,7 +12,7 @@ body,
   overflow: hidden;
 }
 
-/* The window is transparent: the glass comes from DWM, not from the page. */
+/* The window is transparent: each window paints its own glass or solid background. */
 html,
 body {
   background: transparent;

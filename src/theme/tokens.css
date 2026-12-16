@@ -7,9 +7,15 @@
   --text: rgb(0 0 0 / 0.88);
   --text-secondary: rgb(0 0 0 / 0.6);
 
-  --glass-tint: rgb(255 255 255 / 0.18);
   --glass-border: rgb(255 255 255 / 0.35);
   --glass-solid: rgb(243 243 243);
+  --glass-saturation: 1.6;
+
+  /* Glass over the wallpaper picks these by how light the wallpaper is, in either theme. */
+  --glass-light-tint: rgb(255 255 255 / 0.3);
+  --glass-light-text: rgb(0 0 0 / 0.88);
+  --glass-dark-tint: rgb(0 0 0 / 0.22);
+  --glass-dark-text: rgb(255 255 255 / 0.92);
 
   --menubar-height: 32px;
   --dock-radius: 18px;
@@ -21,7 +27,6 @@
     --text: rgb(255 255 255 / 0.92);
     --text-secondary: rgb(255 255 255 / 0.6);
 
-    --glass-tint: rgb(0 0 0 / 0.18);
     --glass-border: rgb(255 255 255 / 0.12);
     --glass-solid: rgb(32 32 32);
   }
