@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useBackdrop } from '@/composables/useBackdrop'
 import { useGlass } from '@/composables/useGlass'
 import MenuClock from './MenuClock.vue'
+import NowPlayingWidget from './NowPlayingWidget.vue'
 
 const backdrop = useBackdrop()
 const glassAllowed = useGlass()
@@ -18,6 +19,7 @@ const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.u
   >
     <span class="menubar__title">Pane</span>
     <div class="menubar__status">
+      <NowPlayingWidget />
       <MenuClock />
     </div>
   </header>
