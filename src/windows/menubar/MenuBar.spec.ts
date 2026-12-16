@@ -10,7 +10,7 @@ vi.mock('@/composables/useBackdrop', () => ({ useBackdrop: () => backdrop }))
 vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
 
 function mountBar() {
-  return mount(MenuBar, { global: { stubs: { MenuClock: true } } })
+  return mount(MenuBar, { global: { stubs: { MenuClock: true, NowPlayingWidget: true } } })
 }
 
 describe('MenuBar', () => {
@@ -24,9 +24,10 @@ describe('MenuBar', () => {
     expect(wrapper.text()).toContain('Pane')
   })
 
-  it('shows the clock', () => {
+  it('shows what is playing and the clock', () => {
     const wrapper = mountBar()
 
+    expect(wrapper.find('now-playing-widget-stub').exists()).toBe(true)
     expect(wrapper.find('menu-clock-stub').exists()).toBe(true)
   })
 
