@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, WebviewWindow};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
@@ -49,6 +49,26 @@ pub fn setup(app: &AppHandle) {
     watch_display_from_dock(app);
     watch_wallpaper(app);
     sync_monitors();
+}
+
+/// Shows or hides a window together with its WebView. Hiding only the window leaves WebView2
+/// running as if the page were on screen: its timers keep firing and it never gets
+/// `visibilitychange`.
+pub fn set_visible(window: &WebviewWindow, visible: bool) -> tauri::Result<()> {
+    let webview = window.with_webview(move |webview| {
+        if let Err(error) = unsafe { webview.controller().SetIsVisible(visible) } {
+            eprintln!("a webview could not change visibility: {error}");
+        }
+    });
+    // The window itself must still follow: callers track it as shown or hidden.
+    if let Err(error) = webview {
+        eprintln!("a webview could not change visibility: {error}");
+    }
+    if visible {
+        window.show()
+    } else {
+        window.hide()
+    }
 }
 
 fn watch_wallpaper(app: &AppHandle) {
@@ -160,10 +180,10 @@ fn on_fullscreen_changed() {
 
         let result = if cover && visible {
             HIDDEN.with_borrow_mut(|hidden| hidden.insert(label.clone()));
-            window.hide()
+            set_visible(&window, false)
         } else if !cover && hidden_by_us {
             HIDDEN.with_borrow_mut(|hidden| hidden.remove(&label));
-            window.show()
+            set_visible(&window, true)
         } else {
             Ok(())
         };
