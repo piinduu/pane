@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useBackdrop } from '@/composables/useBackdrop'
 import { useGlass } from '@/composables/useGlass'
+import MenuClock from './MenuClock.vue'
 
 const backdrop = useBackdrop()
 const glassAllowed = useGlass()
@@ -16,6 +17,9 @@ const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.u
     :style="style"
   >
     <span class="menubar__title">Pane</span>
+    <div class="menubar__status">
+      <MenuClock />
+    </div>
   </header>
 </template>
 
@@ -24,6 +28,7 @@ const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.u
   position: relative;
   display: flex;
   align-items: center;
+  gap: 16px;
   height: var(--menubar-height);
   padding: 0 12px;
   background: var(--glass-solid);
@@ -69,6 +74,15 @@ const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.u
 }
 
 .menubar__title {
+  flex: none;
   font-weight: 600;
+}
+
+.menubar__status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: auto;
 }
 </style>

@@ -22,6 +22,7 @@ pub fn run() {
         .manage(desktop::Backdrops::default())
         .invoke_handler(tauri::generate_handler![
             commands::backdrop,
+            commands::clock_format,
             commands::glass_allowed
         ])
         // Pane's windows are never closed one by one: a close request on any of them (taskkill,

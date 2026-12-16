@@ -9,6 +9,10 @@ const glassAllowed = ref(true)
 vi.mock('@/composables/useBackdrop', () => ({ useBackdrop: () => backdrop }))
 vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
 
+function mountBar() {
+  return mount(MenuBar, { global: { stubs: { MenuClock: true } } })
+}
+
 describe('MenuBar', () => {
   beforeEach(() => {
     backdrop.value = null
@@ -16,18 +20,24 @@ describe('MenuBar', () => {
   })
 
   it('renders the app name', () => {
-    const wrapper = mount(MenuBar)
+    const wrapper = mountBar()
     expect(wrapper.text()).toContain('Pane')
   })
 
+  it('shows the clock', () => {
+    const wrapper = mountBar()
+
+    expect(wrapper.find('menu-clock-stub').exists()).toBe(true)
+  })
+
   it('stays solid until there is a backdrop', () => {
-    const wrapper = mount(MenuBar)
+    const wrapper = mountBar()
     expect(wrapper.get('header').classes()).not.toContain('menubar--glass')
   })
 
   it('shows the backdrop as glass', () => {
     backdrop.value = { url: 'data:image/bmp;base64,AAAA', tone: 'dark' }
-    const header = mount(MenuBar).get('header')
+    const header = mountBar().get('header')
 
     expect(header.classes()).toContain('menubar--glass')
     expect(header.attributes('style')).toContain('url(data:image/bmp;base64,AAAA)')
@@ -35,7 +45,7 @@ describe('MenuBar', () => {
 
   it('takes its colours from the tone of the wallpaper', () => {
     backdrop.value = { url: 'data:image/bmp;base64,AAAA', tone: 'light' }
-    const header = mount(MenuBar).get('header')
+    const header = mountBar().get('header')
 
     expect(header.classes()).toContain('menubar--light')
     expect(header.classes()).not.toContain('menubar--dark')
@@ -44,7 +54,7 @@ describe('MenuBar', () => {
   it('stays solid when Windows settings turn glass off', () => {
     backdrop.value = { url: 'data:image/bmp;base64,AAAA', tone: 'dark' }
     glassAllowed.value = false
-    const header = mount(MenuBar).get('header')
+    const header = mountBar().get('header')
 
     expect(header.classes()).not.toContain('menubar--glass')
   })

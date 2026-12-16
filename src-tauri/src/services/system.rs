@@ -1,11 +1,64 @@
-//! Windows settings that decide whether Pane may draw glass.
+//! Windows settings that Pane follows: whether it may draw glass and how the user writes the
+//! time.
 
 use std::sync::Arc;
 
+use serde::Serialize;
+use ts_rs::TS;
 use windows::Foundation::{EventHandler, TypedEventHandler};
 use windows::System::Power::{EnergySaverStatus, PowerManager};
 use windows::UI::ViewManagement::UISettings;
-use windows::core::{IInspectable, Result};
+use windows::Win32::Globalization::{GetLocaleInfoEx, GetUserDefaultLocaleName, LOCALE_SSHORTTIME};
+use windows::core::{IInspectable, PCWSTR, Result};
+
+/// LOCALE_NAME_MAX_LENGTH, which the crate only has behind a much larger feature.
+const LOCALE_NAME_LENGTH: usize = 85;
+
+/// How the user's regional format writes dates and times. The page's own language follows the
+/// Windows display language instead, which can differ (English Windows set to Spain's format).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ClockFormat {
+    /// BCP 47 tag such as `es-ES`, or empty if Windows does not give one.
+    pub locale: String,
+    pub hour12: bool,
+}
+
+pub fn clock_format() -> ClockFormat {
+    let mut name = [0; LOCALE_NAME_LENGTH];
+    let length = unsafe { GetUserDefaultLocaleName(&mut name) };
+    let locale = text(&name, length);
+
+    // A null locale name is the user's default.
+    let mut pattern = [0; 80];
+    let length = unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_SSHORTTIME, Some(&mut pattern)) };
+
+    ClockFormat {
+        locale: language_tag(&locale).to_owned(),
+        hour12: uses_12_hours(&text(&pattern, length)),
+    }
+}
+
+/// The text of a buffer that a Win32 call filled, `length` counting the final null.
+fn text(buffer: &[u16], length: i32) -> String {
+    let length = usize::try_from(length).unwrap_or(0).saturating_sub(1);
+    String::from_utf16_lossy(&buffer[..length.min(buffer.len())])
+}
+
+/// Windows can append a sort order (`es-ES_tradnl`), which is not part of a language tag.
+fn language_tag(locale: &str) -> &str {
+    locale.split('_').next().unwrap_or_default()
+}
+
+/// Whether a Windows time pattern (`HH:mm`, `h:mm tt`) counts hours to 12. Text between single
+/// quotes is literal, as in the French Canadian `HH 'h' mm`.
+fn uses_12_hours(pattern: &str) -> bool {
+    pattern
+        .split('\'')
+        .step_by(2)
+        .any(|outside_quotes| outside_quotes.contains('h'))
+}
 
 /// Glass is drawn unless the user turned "Transparency effects" off or energy saver is on.
 /// Pane's glass does not need DWM, so DWM's own state does not matter here.
@@ -84,5 +137,34 @@ mod tests {
     #[test]
     fn machines_without_energy_saver_keep_glass() {
         assert!(allowed(true, EnergySaverStatus::Disabled));
+    }
+
+    #[test]
+    fn time_patterns_tell_12_from_24_hours() {
+        assert!(!uses_12_hours("H:mm"));
+        assert!(!uses_12_hours("HH:mm"));
+        assert!(uses_12_hours("h:mm tt"));
+        assert!(uses_12_hours("tt hh:mm"));
+    }
+
+    #[test]
+    fn quoted_text_in_time_patterns_is_literal() {
+        assert!(!uses_12_hours("HH 'h' mm"));
+        assert!(uses_12_hours("h 'h' mm tt"));
+    }
+
+    #[test]
+    fn sort_orders_are_not_part_of_the_locale() {
+        assert_eq!(language_tag("es-ES_tradnl"), "es-ES");
+        assert_eq!(language_tag("en-US"), "en-US");
+        assert_eq!(language_tag(""), "");
+    }
+
+    #[test]
+    fn buffer_text_stops_before_the_final_null() {
+        let buffer: Vec<u16> = "es-ES\0".encode_utf16().chain([0; 4]).collect();
+
+        assert_eq!(text(&buffer, 6), "es-ES");
+        assert_eq!(text(&buffer, 0), "");
     }
 }
