@@ -9,10 +9,13 @@ use windows::Win32::Foundation::{
     COLORREF, CloseHandle, GENERIC_READ, HANDLE, RECT, WAIT_OBJECT_0,
 };
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, IWICImagingFactory, IWICPalette,
-    WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
-    WICDecodeMetadataCacheOnDemand,
+    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, IWICBitmapFrameDecode,
+    IWICImagingFactory, IWICPalette, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant,
+    WICBitmapPaletteTypeCustom, WICBitmapTransformFlipHorizontal, WICBitmapTransformFlipVertical,
+    WICBitmapTransformOptions, WICBitmapTransformRotate0, WICBitmapTransformRotate90,
+    WICBitmapTransformRotate180, WICBitmapTransformRotate270, WICDecodeMetadataCacheOnDemand,
 };
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
     CoUninitialize,
@@ -252,7 +255,7 @@ fn decode(factory: &IWICImagingFactory, path: &str) -> Result<Picture> {
         let frame = decoder.GetFrame(0)?;
         let (mut width, mut height) = (0, 0);
         frame.GetSize(&mut width, &mut height)?;
-        let (thumb_width, thumb_height) = thumbnail_size(width, height);
+        let (mut thumb_width, mut thumb_height) = thumbnail_size(width, height);
 
         let scaler = factory.CreateBitmapScaler()?;
         scaler.Initialize(
@@ -261,10 +264,19 @@ fn decode(factory: &IWICImagingFactory, path: &str) -> Result<Picture> {
             thumb_height,
             WICBitmapInterpolationModeFant,
         )?;
+        // Windows shows photos upright, so a phone picture stored sideways is turned too.
+        // Turning the thumbnail is cheaper than turning the whole file.
+        let (transform, turned) = transform(orientation(&frame));
+        let rotator = factory.CreateBitmapFlipRotator()?;
+        rotator.Initialize(&scaler, transform)?;
+        if turned {
+            (width, height) = (height, width);
+            (thumb_width, thumb_height) = (thumb_height, thumb_width);
+        }
 
         let converter = factory.CreateFormatConverter()?;
         converter.Initialize(
-            &scaler,
+            &rotator,
             &GUID_WICPixelFormat32bppBGRA,
             WICBitmapDitherTypeNone,
             None::<&IWICPalette>,
@@ -283,6 +295,27 @@ fn decode(factory: &IWICImagingFactory, path: &str) -> Result<Picture> {
             width,
             height,
         })
+    }
+}
+
+/// The EXIF orientation of a JPEG, if it has one.
+fn orientation(frame: &IWICBitmapFrameDecode) -> Option<u16> {
+    let reader = unsafe { frame.GetMetadataQueryReader() }.ok()?;
+    let mut value = PROPVARIANT::default();
+    unsafe { reader.GetMetadataByName(w!("/app1/ifd/{ushort=274}"), &mut value) }.ok()?;
+    u16::try_from(&value).ok()
+}
+
+/// What turns a picture with this EXIF orientation upright, and whether it swaps the sides.
+/// The mirrored orientations (5 and 7) are left as they are: cameras do not produce them.
+fn transform(orientation: Option<u16>) -> (WICBitmapTransformOptions, bool) {
+    match orientation {
+        Some(2) => (WICBitmapTransformFlipHorizontal, false),
+        Some(3) => (WICBitmapTransformRotate180, false),
+        Some(4) => (WICBitmapTransformFlipVertical, false),
+        Some(6) => (WICBitmapTransformRotate90, true),
+        Some(8) => (WICBitmapTransformRotate270, true),
+        _ => (WICBitmapTransformRotate0, false),
     }
 }
 
@@ -353,6 +386,19 @@ mod tests {
     fn large_pictures_shrink_to_the_longest_side() {
         assert_eq!(thumbnail_size(3840, 2160), (1024, 576));
         assert_eq!(thumbnail_size(1080, 2400), (461, 1024));
+    }
+
+    #[test]
+    fn sideways_photos_are_turned_upright() {
+        assert_eq!(transform(Some(6)), (WICBitmapTransformRotate90, true));
+        assert_eq!(transform(Some(8)), (WICBitmapTransformRotate270, true));
+        assert_eq!(transform(Some(3)), (WICBitmapTransformRotate180, false));
+    }
+
+    #[test]
+    fn pictures_without_orientation_stay_as_they_are() {
+        assert_eq!(transform(None), (WICBitmapTransformRotate0, false));
+        assert_eq!(transform(Some(1)), (WICBitmapTransformRotate0, false));
     }
 
     #[test]
