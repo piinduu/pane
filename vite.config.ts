@@ -30,6 +30,7 @@ export default defineConfig({
       input: {
         menubar: fileURLToPath(new URL('./menubar.html', import.meta.url)),
         dock: fileURLToPath(new URL('./dock.html', import.meta.url)),
+        flyout: fileURLToPath(new URL('./flyout.html', import.meta.url)),
       },
     },
   },

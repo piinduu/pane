@@ -1,13 +1,31 @@
 <script setup lang="ts">
+import { invoke } from '@tauri-apps/api/core'
+import { useTemplateRef } from 'vue'
 import MediaIcon from '@/components/MediaIcon.vue'
 import { sendMediaAction, useMedia } from '@/composables/useMedia'
 
 const media = useMedia()
+const root = useTemplateRef('root')
+
+function toggleFlyout() {
+  const rect = root.value?.getBoundingClientRect()
+  if (!rect) {
+    return
+  }
+  invoke('toggle_flyout', { left: rect.left, right: rect.right }).catch((error: unknown) => {
+    console.error('the now playing flyout could not be opened:', error)
+  })
+}
 </script>
 
 <template>
-  <div v-if="media" class="now-playing">
-    <span class="now-playing__track">
+  <!-- A click here must not reach the bar, which closes the flyout on any other click. -->
+  <div v-if="media" ref="root" class="now-playing" @pointerdown.stop>
+    <button
+      class="now-playing__open"
+      :aria-label="media.artist ? `${media.title}, ${media.artist}` : media.title"
+      @click="toggleFlyout"
+    >
       <img v-if="media.artwork" class="now-playing__cover" :src="media.artwork.url" alt="" />
       <span v-else class="now-playing__cover now-playing__cover--empty">
         <MediaIcon name="note" />
@@ -16,7 +34,7 @@ const media = useMedia()
         {{ media.title }}
         <span v-if="media.artist" class="now-playing__artist">· {{ media.artist }}</span>
       </span>
-    </span>
+    </button>
     <button
       v-if="media.controls.playPause"
       class="now-playing__toggle"
@@ -55,9 +73,7 @@ const media = useMedia()
   background: color-mix(in srgb, currentColor 20%, transparent);
 }
 
-.now-playing__track {
-  display: flex;
-  align-items: center;
+.now-playing__open {
   gap: 8px;
   min-width: 0;
   max-width: 320px;

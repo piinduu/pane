@@ -17,6 +17,13 @@
   --glass-dark-tint: rgb(0 0 0 / 0.22);
   --glass-dark-text: rgb(255 255 255 / 0.92);
 
+  /* The flyout's glass is its cover, which is busier than a wallpaper, so it is tinted more. */
+  --flyout-light-tint: rgb(255 255 255 / 0.42);
+  --flyout-dark-tint: rgb(0 0 0 / 0.38);
+  --flyout-radius: 18px;
+  --flyout-shadow: 0 10px 22px -6px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(0 0 0 / 0.08);
+  --flyout-highlight: inset 0 1px 0 rgb(255 255 255 / 0.22);
+
   --menubar-height: 32px;
   --dock-radius: 18px;
   --dock-padding: 6px;
