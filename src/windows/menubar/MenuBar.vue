@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useBackdrop } from '@/composables/useBackdrop'
+import { useGlass } from '@/composables/useGlass'
 
-const glass = useBackdrop()
+const backdrop = useBackdrop()
+const glassAllowed = useGlass()
+const glass = computed(() => (glassAllowed.value ? backdrop.value : null))
 const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.url})` } : {}))
 </script>
 

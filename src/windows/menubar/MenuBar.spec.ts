@@ -5,11 +5,14 @@ import type { BackdropImage } from '@/bindings/BackdropImage'
 import MenuBar from './MenuBar.vue'
 
 const backdrop = ref<BackdropImage | null>(null)
+const glassAllowed = ref(true)
 vi.mock('@/composables/useBackdrop', () => ({ useBackdrop: () => backdrop }))
+vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
 
 describe('MenuBar', () => {
   beforeEach(() => {
     backdrop.value = null
+    glassAllowed.value = true
   })
 
   it('renders the app name', () => {
@@ -36,5 +39,13 @@ describe('MenuBar', () => {
 
     expect(header.classes()).toContain('menubar--light')
     expect(header.classes()).not.toContain('menubar--dark')
+  })
+
+  it('stays solid when Windows settings turn glass off', () => {
+    backdrop.value = { url: 'data:image/bmp;base64,AAAA', tone: 'dark' }
+    glassAllowed.value = false
+    const header = mount(MenuBar).get('header')
+
+    expect(header.classes()).not.toContain('menubar--glass')
   })
 })
