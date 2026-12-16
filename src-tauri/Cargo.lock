@@ -2327,6 +2327,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "ts-rs",
  "windows",
+ "windows-future",
 ]
 
 [[package]]

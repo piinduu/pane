@@ -95,7 +95,7 @@ pub fn render(layout: &Layout, bar: RECT, scale: f64) -> Backdrop {
 }
 
 /// What the page draws behind a bar.
-#[derive(Clone, Debug, Serialize, TS)]
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct BackdropImage {
     /// The blurred strip as a data URL.
@@ -262,7 +262,7 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 }
 
 /// Gaussian blur, one pass per axis, repeating the edge pixels outwards.
-fn blur(pixels: &[Rgb], width: usize, sigma: f64) -> Vec<Rgb> {
+pub(super) fn blur(pixels: &[Rgb], width: usize, sigma: f64) -> Vec<Rgb> {
     if width == 0 {
         return Vec::new();
     }
