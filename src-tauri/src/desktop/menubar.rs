@@ -1,5 +1,6 @@
 use tauri::{
-    AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
 };
 use windows::Win32::Foundation::{HWND, RECT};
 
@@ -47,11 +48,14 @@ pub fn sync(app: &AppHandle, events: appbar::Events) -> Vec<String> {
     destroyed
 }
 
+pub fn all(app: &AppHandle) -> impl Iterator<Item = (String, WebviewWindow)> {
+    app.webview_windows()
+        .into_iter()
+        .filter(|(label, _)| label.starts_with(LABEL_PREFIX))
+}
+
 pub fn unregister_all(app: &AppHandle) {
-    for (label, window) in app.webview_windows() {
-        if !label.starts_with(LABEL_PREFIX) {
-            continue;
-        }
+    for (_, window) in all(app) {
         if let Ok(hwnd) = window.hwnd() {
             appbar::remove(hwnd);
         }
