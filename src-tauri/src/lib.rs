@@ -4,6 +4,7 @@ mod services;
 
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
+use desktop::flyout;
 use services::media::MediaWatch;
 use services::system::GlassWatch;
 
@@ -25,17 +26,30 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::backdrop,
             commands::clock_format,
+            commands::close_flyout,
             commands::glass_allowed,
             commands::media_action,
-            commands::now_playing
+            commands::now_playing,
+            commands::toggle_flyout
         ])
-        // Pane's windows are never closed one by one: a close request on any of them (taskkill,
-        // WM_CLOSE) quits the whole app so it goes through RunEvent::Exit and its cleanup.
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            // The flyout takes focus, so Alt+F4 reaches it, and that only means closing it.
+            WindowEvent::CloseRequested { api, .. } if window.label() == flyout::LABEL => {
+                api.prevent_close();
+                flyout::close(window.app_handle());
+            }
+            // Pane's other windows are never closed one by one: a close request on any of them
+            // (taskkill, WM_CLOSE) quits the whole app so it goes through RunEvent::Exit and its
+            // cleanup.
+            WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 window.app_handle().exit(0);
             }
+            // Like the flyouts of Windows, it closes when the user clicks anywhere else.
+            WindowEvent::Focused(false) if window.label() == flyout::LABEL => {
+                flyout::close(window.app_handle());
+            }
+            _ => {}
         })
         .setup(|app| {
             desktop::setup(app.handle());
@@ -72,6 +86,9 @@ fn watch_glass(app: &AppHandle) {
 fn watch_media(app: &AppHandle) {
     let emitter = app.clone();
     match MediaWatch::start(move |now_playing| {
+        if now_playing.is_none() {
+            flyout::close(&emitter);
+        }
         if let Err(error) = emitter.emit(MEDIA_EVENT, now_playing) {
             eprintln!("the media change could not be sent: {error}");
         }

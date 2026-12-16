@@ -1,6 +1,7 @@
 mod appbar;
 mod backdrop;
 mod display;
+pub mod flyout;
 mod fullscreen;
 mod menubar;
 mod monitor;
@@ -167,6 +168,10 @@ fn on_fullscreen_changed() {
     let covered = fullscreen::refresh();
 
     for (label, window) in app.webview_windows() {
+        // The flyout closes as soon as it loses focus, and must not come back on its own.
+        if label == flyout::LABEL {
+            continue;
+        }
         let Ok(hwnd) = window.hwnd() else {
             continue;
         };

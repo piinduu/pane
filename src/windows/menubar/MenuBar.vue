@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { invoke } from '@tauri-apps/api/core'
 import { computed } from 'vue'
 import { useBackdrop } from '@/composables/useBackdrop'
 import { useGlass } from '@/composables/useGlass'
@@ -9,6 +10,13 @@ const backdrop = useBackdrop()
 const glassAllowed = useGlass()
 const glass = computed(() => (glassAllowed.value ? backdrop.value : null))
 const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.url})` } : {}))
+
+// The bar never takes focus, so the flyout does not lose it when the bar is clicked.
+function closeFlyout() {
+  invoke('close_flyout').catch((error: unknown) => {
+    console.error('the now playing flyout could not be closed:', error)
+  })
+}
 </script>
 
 <template>
@@ -16,6 +24,7 @@ const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.u
     class="menubar"
     :class="glass ? ['menubar--glass', `menubar--${glass.tone}`] : []"
     :style="style"
+    @pointerdown="closeFlyout"
   >
     <span class="menubar__title">Pane</span>
     <div class="menubar__status">

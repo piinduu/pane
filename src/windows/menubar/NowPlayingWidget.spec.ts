@@ -6,7 +6,9 @@ import NowPlayingWidget from './NowPlayingWidget.vue'
 
 const media = ref<NowPlaying | null>(null)
 const sendMediaAction = vi.hoisted(() => vi.fn())
+const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()))
 vi.mock('@/composables/useMedia', () => ({ useMedia: () => media, sendMediaAction }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 
 function track(overrides: Partial<NowPlaying> = {}): NowPlaying {
   return {
@@ -77,5 +79,14 @@ describe('NowPlayingWidget', () => {
     const wrapper = mount(NowPlayingWidget)
 
     expect(wrapper.find('.now-playing__toggle').exists()).toBe(false)
+  })
+
+  it('opens the flyout under itself', async () => {
+    media.value = track()
+    const wrapper = mount(NowPlayingWidget)
+
+    await wrapper.get('.now-playing__open').trigger('click')
+
+    expect(invoke).toHaveBeenCalledWith('toggle_flyout', expect.objectContaining({ left: 0 }))
   })
 })

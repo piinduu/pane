@@ -6,8 +6,10 @@ import MenuBar from './MenuBar.vue'
 
 const backdrop = ref<BackdropImage | null>(null)
 const glassAllowed = ref(true)
+const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()))
 vi.mock('@/composables/useBackdrop', () => ({ useBackdrop: () => backdrop }))
 vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 
 function mountBar() {
   return mount(MenuBar, { global: { stubs: { MenuClock: true, NowPlayingWidget: true } } })
@@ -17,6 +19,7 @@ describe('MenuBar', () => {
   beforeEach(() => {
     backdrop.value = null
     glassAllowed.value = true
+    invoke.mockClear()
   })
 
   it('renders the app name', () => {
@@ -29,6 +32,14 @@ describe('MenuBar', () => {
 
     expect(wrapper.find('now-playing-widget-stub').exists()).toBe(true)
     expect(wrapper.find('menu-clock-stub').exists()).toBe(true)
+  })
+
+  it('closes the now playing flyout when it is clicked', async () => {
+    const wrapper = mountBar()
+
+    await wrapper.get('header').trigger('pointerdown')
+
+    expect(invoke).toHaveBeenCalledWith('close_flyout')
   })
 
   it('stays solid until there is a backdrop', () => {
