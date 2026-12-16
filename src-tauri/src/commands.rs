@@ -1,7 +1,8 @@
-use tauri::{State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::desktop::Backdrops;
 use crate::services::backdrop::BackdropImage;
+use crate::services::media::{MediaAction, MediaWatch, NowPlaying};
 use crate::services::system;
 
 /// The blurred wallpaper behind the calling window, once it has been painted.
@@ -23,4 +24,17 @@ pub fn glass_allowed() -> bool {
         eprintln!("the glass settings could not be read: {error}");
         true
     })
+}
+
+/// What is playing, if anything. `None` too if the media sessions cannot be followed.
+#[tauri::command]
+pub fn now_playing(app: AppHandle) -> Option<NowPlaying> {
+    app.try_state::<MediaWatch>()?.current()
+}
+
+#[tauri::command]
+pub fn media_action(app: AppHandle, action: MediaAction) {
+    if let Some(media) = app.try_state::<MediaWatch>() {
+        media.run(action);
+    }
 }
