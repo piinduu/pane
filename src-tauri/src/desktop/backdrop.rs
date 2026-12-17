@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use windows::Win32::Foundation::RECT;
 
-use super::{dock, menubar, monitor};
+use super::{appbar, dock, menubar, monitor};
 use crate::services::backdrop::{self, BackdropImage, Layout};
 use crate::services::com::Com;
 use crate::services::wallpaper;
@@ -101,16 +101,23 @@ fn repaint(app: &AppHandle, windows: impl IntoIterator<Item = (String, WebviewWi
 
 fn bar(label: String, window: &WebviewWindow) -> Option<Bar> {
     let hwnd = window.hwnd().ok()?;
-    let position = window.outer_position().ok()?;
-    let size = window.outer_size().ok()?;
+    // Without the overhang: the page anchors the glass to the dock, not to the window.
+    let rect = match appbar::window(hwnd) {
+        Some(rect) => rect,
+        None => {
+            let position = window.outer_position().ok()?;
+            let size = window.outer_size().ok()?;
+            RECT {
+                left: position.x,
+                top: position.y,
+                right: position.x + size.width as i32,
+                bottom: position.y + size.height as i32,
+            }
+        }
+    };
     Some(Bar {
         label,
-        rect: RECT {
-            left: position.x,
-            top: position.y,
-            right: position.x + size.width as i32,
-            bottom: position.y + size.height as i32,
-        },
+        rect,
         monitor: monitor::rect(monitor::of(hwnd))?,
         scale: window.scale_factor().ok()?,
     })

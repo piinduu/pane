@@ -36,6 +36,7 @@ describe('AppDock', () => {
     backdrop.value = null
     glassAllowed.value = true
     vi.clearAllMocks()
+    invoke.mockImplementation(() => Promise.resolve())
   })
 
   it('shows nothing until the apps have been read', () => {
@@ -59,7 +60,6 @@ describe('AppDock', () => {
       'Microsoft Edge',
       'Terminal',
     ])
-    expect(buttons[0]!.attributes('title')).toBe('Microsoft Edge')
   })
 
   it('shows the icon of each app', () => {
@@ -134,5 +134,100 @@ describe('AppDock', () => {
     const wrapper = mount(AppDock)
 
     expect(wrapper.classes()).not.toContain('frame--glass')
+  })
+
+  it('shows the name of the app under the mouse once the window has room above', async () => {
+    const wrapper = mount(AppDock)
+
+    await wrapper.findAll('button')[1]!.trigger('pointerenter')
+    expect(invoke).toHaveBeenCalledWith('set_dock_overhang', { overhang: 40 })
+    await flushPromises()
+
+    expect(wrapper.get('.dock__name').text()).toBe('Terminal')
+    expect(wrapper.findAll('button')[1]!.classes()).toContain('dock__app--lifted')
+  })
+
+  it('follows the mouse from one app to the next', async () => {
+    const wrapper = mount(AppDock)
+    const buttons = wrapper.findAll('button')
+
+    await buttons[0]!.trigger('pointerenter')
+    await flushPromises()
+    await buttons[1]!.trigger('pointerenter')
+
+    expect(wrapper.get('.dock__name').text()).toBe('Terminal')
+    expect(invoke).toHaveBeenCalledTimes(1)
+  })
+
+  it('hides the name and gives the room back when the mouse leaves', async () => {
+    const wrapper = mount(AppDock)
+    await wrapper.findAll('button')[0]!.trigger('pointerenter')
+    await flushPromises()
+
+    await wrapper.get('nav').trigger('pointerleave')
+    await flushPromises()
+
+    expect(wrapper.find('.dock__name').exists()).toBe(false)
+    expect(invoke).toHaveBeenLastCalledWith('set_dock_overhang', { overhang: 0 })
+  })
+
+  it('does not show a name if the mouse left before the window grew', async () => {
+    const wrapper = mount(AppDock)
+
+    await wrapper.findAll('button')[0]!.trigger('pointerenter')
+    await wrapper.get('nav').trigger('pointerleave')
+    await flushPromises()
+
+    expect(wrapper.find('.dock__name').exists()).toBe(false)
+  })
+
+  it('lifts the icon under the mouse without waiting for Rust', async () => {
+    invoke.mockImplementation(() => new Promise<void>(() => {}))
+    const wrapper = mount(AppDock)
+
+    await wrapper.findAll('button')[0]!.trigger('pointerenter')
+
+    expect(wrapper.findAll('button')[0]!.classes()).toContain('dock__app--lifted')
+    expect(wrapper.find('.dock__name').exists()).toBe(false)
+  })
+
+  it('waits for the reply to its latest request before showing a name', async () => {
+    const replies: (() => void)[] = []
+    invoke.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          replies.push(resolve)
+        }),
+    )
+    const wrapper = mount(AppDock)
+    const button = wrapper.findAll('button')[0]!
+
+    await button.trigger('pointerenter')
+    await wrapper.get('nav').trigger('pointerleave')
+    await button.trigger('pointerenter')
+    // The replies to the first two requests: the window may be short again by now.
+    replies[0]!()
+    replies[1]!()
+    await flushPromises()
+    expect(wrapper.find('.dock__name').exists()).toBe(false)
+
+    replies[2]!()
+    await flushPromises()
+    expect(wrapper.get('.dock__name').text()).toBe('Microsoft Edge')
+  })
+
+  it('gives the room back when the page is hidden with the mouse over it', async () => {
+    const wrapper = mount(AppDock)
+    await wrapper.findAll('button')[0]!.trigger('pointerenter')
+    await flushPromises()
+
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true })
+
+    expect(wrapper.find('.dock__name').exists()).toBe(false)
+    expect(invoke).toHaveBeenLastCalledWith('set_dock_overhang', { overhang: 0 })
+    wrapper.unmount()
   })
 })

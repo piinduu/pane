@@ -35,6 +35,7 @@ pub fn run() {
             commands::launch_app,
             commands::media_action,
             commands::now_playing,
+            commands::set_dock_overhang,
             commands::set_dock_size,
             commands::toggle_flyout
         ])

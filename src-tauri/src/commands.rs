@@ -42,6 +42,14 @@ pub fn set_dock_size(app: AppHandle, window: WebviewWindow, width: f64, height: 
     }
 }
 
+/// The dock page asks for room above the dock while it shows the name of an app, in CSS pixels.
+#[tauri::command]
+pub fn set_dock_overhang(app: AppHandle, window: WebviewWindow, overhang: f64) {
+    if window.label() == dock::LABEL {
+        dock::set_overhang(&app, overhang);
+    }
+}
+
 /// How the user's regional format writes the time.
 #[tauri::command]
 pub fn clock_format() -> system::ClockFormat {

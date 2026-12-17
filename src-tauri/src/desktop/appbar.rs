@@ -87,13 +87,36 @@ impl Placement {
             ..band
         }
     }
+
+    /// `window` reaching `overhang` pixels further into the screen than its band.
+    fn reach(self, window: RECT, overhang: i32) -> RECT {
+        match self.edge {
+            Edge::Top => RECT {
+                bottom: window.bottom + overhang,
+                ..window
+            },
+            Edge::Bottom => RECT {
+                top: window.top - overhang,
+                ..window
+            },
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
 struct Dock {
     placement: Placement,
     requested: RECT,
+    /// The window within the band.
     window: RECT,
+    /// Pixels the window reaches past the band, which is not reserved for it.
+    overhang: i32,
+}
+
+impl Dock {
+    fn shown(self) -> RECT {
+        self.placement.reach(self.window, self.overhang)
+    }
 }
 
 thread_local! {
@@ -112,6 +135,22 @@ pub fn register(hwnd: HWND, events: Events) -> bool {
     let bar = AppBar { events, dock: None };
     APPBARS.with_borrow_mut(|bars| bars.insert(key(hwnd), bar));
     announced
+}
+
+/// The bar's window within its band, leaving out any overhang.
+pub fn window(hwnd: HWND) -> Option<RECT> {
+    dock(hwnd).map(|dock| dock.window)
+}
+
+/// Lets the bar's window reach `overhang` pixels past its band, over whatever is there, without
+/// reserving them. The band and the work area stay as they are.
+pub fn set_overhang(hwnd: HWND, overhang: i32) -> windows::core::Result<()> {
+    let Some(dock) = dock(hwnd).filter(|dock| dock.overhang != overhang) else {
+        return Ok(());
+    };
+    let dock = Dock { overhang, ..dock };
+    set_dock(hwnd, Some(dock));
+    move_window(hwnd, dock.shown())
 }
 
 /// Reserves the bar's band on `monitor` and moves its window there.
@@ -137,6 +176,7 @@ fn apply_dock(
     unsafe { SHAppBarMessage(ABM_QUERYPOS, &mut abd) };
     placement.fit(&mut abd.rc);
     let requested = abd.rc;
+    let overhang = dock(hwnd).map_or(0, |dock| dock.overhang);
     if !force
         && dock(hwnd).is_some_and(|dock| dock.placement == placement && dock.requested == requested)
     {
@@ -149,27 +189,29 @@ fn apply_dock(
             placement,
             requested,
             window: placement.window(requested),
+            overhang,
         }),
     );
     unsafe { SHAppBarMessage(ABM_SETPOS, &mut abd) };
-    let window = placement.window(abd.rc);
-    set_dock(
-        hwnd,
-        Some(Dock {
-            placement,
-            requested,
-            window,
-        }),
-    );
+    let dock = Dock {
+        placement,
+        requested,
+        window: placement.window(abd.rc),
+        overhang,
+    };
+    set_dock(hwnd, Some(dock));
+    move_window(hwnd, dock.shown())
+}
 
+fn move_window(hwnd: HWND, rect: RECT) -> windows::core::Result<()> {
     unsafe {
         SetWindowPos(
             hwnd,
             None,
-            window.left,
-            window.top,
-            window.right - window.left,
-            window.bottom - window.top,
+            rect.left,
+            rect.top,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
             SWP_NOZORDER | SWP_NOACTIVATE,
         )
     }
@@ -194,7 +236,7 @@ unsafe extern "system" fn subclass_proc(
     match msg {
         WM_WINDOWPOSCHANGING => {
             if let Some(dock) = dock(hwnd) {
-                let rect = dock.window;
+                let rect = dock.shown();
                 let pos = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
                 if !pos.flags.contains(SWP_NOMOVE) {
                     pos.x = rect.left;
@@ -251,10 +293,12 @@ fn on_shell_restarted(hwnd: HWND) {
         eprintln!("app bar could not be registered again after the shell restarted");
         return;
     }
-    let placement = bar.dock.map(|dock| dock.placement);
     set_dock(hwnd, None);
-    if let Some(placement) = placement {
-        dock_on_current_monitor(hwnd, placement);
+    if let Some(dock) = bar.dock {
+        dock_on_current_monitor(hwnd, dock.placement);
+        if let Err(error) = set_overhang(hwnd, dock.overhang) {
+            eprintln!("app bar could not reach past its band again: {error}");
+        }
     }
     (bar.events.fullscreen)();
 }
@@ -414,5 +458,28 @@ mod tests {
         let band = placement.band(MONITOR);
 
         assert_eq!(placement.window(band), band);
+    }
+
+    #[test]
+    fn an_overhang_reaches_into_the_screen_from_either_edge() {
+        let window = RECT {
+            left: 100,
+            top: 1012,
+            right: 400,
+            bottom: 1080,
+        };
+        let bottom = Placement {
+            edge: Edge::Bottom,
+            thickness: 68,
+            width: Some(300),
+        };
+        let top = Placement {
+            edge: Edge::Top,
+            ..bottom
+        };
+
+        assert_eq!(sides(bottom.reach(window, 40)), (100, 972, 400, 1080));
+        assert_eq!(sides(top.reach(window, 40)), (100, 1012, 400, 1120));
+        assert_eq!(bottom.reach(window, 0), window);
     }
 }
