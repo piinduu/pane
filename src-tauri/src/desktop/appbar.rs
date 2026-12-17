@@ -26,6 +26,8 @@ pub struct Events {
     pub display: fn(),
     /// The shell moved the bar on its own, for example to make room for another app bar.
     pub moved: fn(),
+    /// Explorer created the taskbar again, usually after a restart.
+    pub shell_restarted: fn(),
 }
 
 #[derive(Clone, Copy)]
@@ -239,6 +241,8 @@ fn on_shell_restarted(hwnd: HWND) {
     let Some(bar) = appbar(hwnd) else {
         return;
     };
+    // First, so that the bar is placed against the taskbar as it will stay.
+    (bar.events.shell_restarted)();
     // TaskbarCreated is also broadcast without a restart (for example when the taskbar changes
     // DPI), and ABM_NEW fails on a bar that is still registered. Removing it first makes a
     // failure here a real one.

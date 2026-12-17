@@ -6,9 +6,11 @@ pub mod flyout;
 mod fullscreen;
 mod menubar;
 mod monitor;
+mod taskbar;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -33,6 +35,7 @@ const EVENTS: appbar::Events = appbar::Events {
     fullscreen: on_fullscreen_changed,
     display: on_display_changed,
     moved: repaint_backdrops,
+    shell_restarted: rehide_taskbar,
 };
 // The dock has no backdrop, so the shell moving it repaints nothing.
 const DOCK_EVENTS: appbar::Events = appbar::Events {
@@ -51,6 +54,10 @@ thread_local! {
 
 pub fn setup(app: &AppHandle) {
     APP.get_or_init(|| app.clone());
+    // First, so that the bars are placed against the hidden taskbar and not moved again.
+    if let Some(dir) = state_dir(app) {
+        taskbar::hide(&dir);
+    }
     fullscreen::watch(on_fullscreen_changed);
     watch_display_from_dock(app);
     watch_wallpaper(app);
@@ -100,6 +107,17 @@ pub fn teardown(app: &AppHandle) {
     fullscreen::unwatch();
     menubar::unregister_all(app);
     dock::unregister(app);
+    if let Some(dir) = state_dir(app) {
+        taskbar::restore(&dir);
+    }
+}
+
+// Local, not roaming: what it keeps belongs to this machine.
+fn state_dir(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_local_data_dir()
+        .inspect_err(|error| eprintln!("the app data folder is unknown: {error}"))
+        .ok()
 }
 
 // The menu bars hear display changes too, but there can be none of them (Windows listing no
@@ -141,6 +159,13 @@ fn sync_monitors() {
 }
 
 fn ignore() {}
+
+// Every bar hears the shell restart; after the first one the taskbar is already hidden.
+fn rehide_taskbar() {
+    if let Some(dir) = APP.get().and_then(state_dir) {
+        taskbar::rehide(&dir);
+    }
+}
 
 fn repaint_backdrops() {
     if let Some(app) = APP.get() {
