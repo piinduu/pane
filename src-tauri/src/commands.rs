@@ -1,6 +1,7 @@
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
-use crate::desktop::{Backdrops, flyout};
+use crate::desktop::{Backdrops, dock, flyout};
+use crate::services::apps::{AppsWatch, DockApp};
 use crate::services::backdrop::BackdropImage;
 use crate::services::media::{MediaAction, MediaWatch, NowPlaying};
 use crate::services::system;
@@ -9,6 +10,36 @@ use crate::services::system;
 #[tauri::command]
 pub fn backdrop(window: WebviewWindow, backdrops: State<'_, Backdrops>) -> Option<BackdropImage> {
     backdrops.get(window.label())
+}
+
+/// The apps pinned to the dock, or `None` until they have been read.
+#[tauri::command]
+pub fn dock_apps(app: AppHandle) -> Option<Vec<DockApp>> {
+    match app.try_state::<AppsWatch>() {
+        Some(apps) => apps.current(),
+        // The settings cannot be followed, but the dock must still show up.
+        None => Some(Vec::new()),
+    }
+}
+
+#[tauri::command]
+pub fn launch_app(app: AppHandle, id: String) -> Result<(), String> {
+    let launched = app
+        .try_state::<AppsWatch>()
+        .is_some_and(|apps| apps.launch(&id));
+    if launched {
+        Ok(())
+    } else {
+        Err(format!("{id} is not pinned to the dock"))
+    }
+}
+
+/// The dock page reports the size it laid the dock out at, in CSS pixels.
+#[tauri::command]
+pub fn set_dock_size(app: AppHandle, window: WebviewWindow, width: f64, height: f64) {
+    if window.label() == dock::LABEL {
+        dock::resize(&app, width, height);
+    }
 }
 
 /// How the user's regional format writes the time.
