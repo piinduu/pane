@@ -241,6 +241,8 @@ function closeFlyout() {
   display: block;
   width: var(--dock-icon-size);
   height: var(--dock-icon-size);
+  /* A picture of its own from config.toml need not be square. */
+  object-fit: contain;
   transform-origin: bottom center;
   transition: transform 140ms ease-out;
 }

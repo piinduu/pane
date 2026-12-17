@@ -1,6 +1,6 @@
 //! The apps pinned to the dock, kept up to date with the settings file and the dock's scale.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -11,7 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow
 
 use super::com::Com;
 use super::config::{self, Config, PinnedApp};
-use super::shell::App;
+use super::shell::{self, App};
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[ts(export)]
@@ -160,7 +160,8 @@ impl Watch {
             }
 
             if changed && let Some(config) = &config {
-                self.publish(resolve(&config.dock.apps, self.icon_size));
+                let dir = self.path.parent().unwrap_or(Path::new(""));
+                self.publish(resolve(&config.dock.apps, dir, self.icon_size));
             }
         }
         Ok(())
@@ -191,8 +192,9 @@ impl Watch {
     }
 }
 
-/// Apps the shell cannot find are left out, so the rest of the dock still works.
-fn resolve(pinned: &[PinnedApp], icon_size: u32) -> Vec<DockApp> {
+/// Apps the shell cannot find are left out, so the rest of the dock still works. `dir` is where
+/// the settings are, which relative icon paths start from.
+fn resolve(pinned: &[PinnedApp], dir: &Path, icon_size: u32) -> Vec<DockApp> {
     pinned
         .iter()
         .filter_map(|pinned| {
@@ -204,10 +206,17 @@ fn resolve(pinned: &[PinnedApp], icon_size: u32) -> Vec<DockApp> {
                 .clone()
                 .or_else(|| app.name().ok())
                 .unwrap_or_else(|| pinned.app.clone());
-            let icon = app
-                .icon(icon_size)
-                .inspect_err(|error| eprintln!("{name} has no icon: {error}"))
-                .ok();
+            let chosen = pinned.icon.as_ref().and_then(|icon| {
+                let path = icon_path(icon, dir);
+                shell::picture(&path, icon_size)
+                    .inspect_err(|error| eprintln!("{} is not an icon: {error}", path.display()))
+                    .ok()
+            });
+            let icon = chosen.or_else(|| {
+                app.icon(icon_size)
+                    .inspect_err(|error| eprintln!("{name} has no icon: {error}"))
+                    .ok()
+            });
             Some(DockApp {
                 id: pinned.app.clone(),
                 name,
@@ -215,4 +224,47 @@ fn resolve(pinned: &[PinnedApp], icon_size: u32) -> Vec<DockApp> {
             })
         })
         .collect()
+}
+
+/// `icon` with its environment variables expanded and, if relative, under `dir`. Made absolute
+/// too, which turns `/` into `\` and resolves `..`: the shell takes neither.
+fn icon_path(icon: &str, dir: &Path) -> PathBuf {
+    let path = dir.join(shell::expand_environment(icon));
+    std::path::absolute(&path).unwrap_or(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_icons_are_next_to_the_settings() {
+        let dir = Path::new(r"C:\Users\me\AppData\Roaming\com.piinduu.pane");
+
+        assert_eq!(
+            icon_path("icons/../icons/spotify.png", dir),
+            dir.join(r"icons\spotify.png")
+        );
+    }
+
+    #[test]
+    fn absolute_icons_stay_where_they_are() {
+        let dir = Path::new(r"C:\Users\me\AppData\Roaming\com.piinduu.pane");
+
+        assert_eq!(
+            icon_path(r"D:\Pictures\spotify.png", dir),
+            Path::new(r"D:\Pictures\spotify.png")
+        );
+    }
+
+    #[test]
+    fn icons_can_use_environment_variables() {
+        let dir = Path::new(r"C:\pane");
+        let windows = std::env::var("SystemRoot").unwrap();
+
+        assert_eq!(
+            icon_path(r"%SystemRoot%\notepad.exe", dir),
+            Path::new(&windows).join("notepad.exe")
+        );
+    }
 }

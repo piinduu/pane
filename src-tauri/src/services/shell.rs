@@ -3,6 +3,7 @@
 //! Everything here needs COM initialised single-threaded on the calling thread.
 
 use std::ffi::c_void;
+use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -17,7 +18,7 @@ use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::UI::Shell::{
     IShellItem, IShellItemImageFactory, SEE_MASK_IDLIST, SEE_MASK_NOASYNC,
     SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetIDListFromObject, SIGDN_NORMALDISPLAY,
-    SIIGBF_ICONONLY, ShellExecuteExW,
+    SIIGBF, SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{Error, HSTRING, Interface, Result};
@@ -53,35 +54,7 @@ impl App {
 
     /// The icon as a PNG data URL, `side` pixels square.
     pub fn icon(&self, side: u32) -> Result<String> {
-        let factory: IShellItemImageFactory = self.0.cast()?;
-        let size = SIZE {
-            cx: side as i32,
-            cy: side as i32,
-        };
-        let bitmap = unsafe { factory.GetImage(size, SIIGBF_ICONONLY) }?;
-        let pixels = read_pixels(bitmap);
-        let _ = unsafe { DeleteObject(HGDIOBJ(bitmap.0)) };
-        let (width, height, mut pixels) = pixels?;
-        straighten_alpha(&mut pixels);
-
-        let factory = imaging::factory()?;
-        let source = unsafe {
-            factory.CreateBitmapFromMemory(
-                width,
-                height,
-                &GUID_WICPixelFormat32bppBGRA,
-                width * 4,
-                &pixels,
-            )
-        }?;
-        let png = imaging::encode(
-            &factory,
-            &GUID_ContainerFormatPng,
-            &source,
-            (width, height),
-            &GUID_WICPixelFormat32bppBGRA,
-        )?;
-        Ok(format!("data:image/png;base64,{}", STANDARD.encode(png)))
+        image(&self.0, side, SIIGBF_ICONONLY)
     }
 
     /// Opens the app as a double click in Explorer would. Waits until the shell has started it,
@@ -101,7 +74,64 @@ impl App {
     }
 }
 
-fn expand_environment(text: &str) -> String {
+/// The file at `path` as a PNG data URL that fits in `side` pixels: a picture as itself, and a
+/// program, a shortcut or an `.ico` as its icon.
+pub fn picture(path: &Path, side: u32) -> Result<String> {
+    let item: IShellItem = unsafe { SHCreateItemFromParsingName(&HSTRING::from(path), None) }?;
+    // Only a thumbnail for a picture: without one, the shell would give the icon of its file type
+    // instead of failing.
+    let flags = if is_picture(path) {
+        SIIGBF_THUMBNAILONLY
+    } else {
+        SIIGBF_ICONONLY
+    };
+    image(&item, side, flags)
+}
+
+fn is_picture(path: &Path) -> bool {
+    const PICTURES: [&str; 7] = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "tif"];
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            PICTURES
+                .iter()
+                .any(|picture| extension.eq_ignore_ascii_case(picture))
+        })
+}
+
+fn image(item: &IShellItem, side: u32, flags: SIIGBF) -> Result<String> {
+    let factory: IShellItemImageFactory = item.cast()?;
+    let size = SIZE {
+        cx: side as i32,
+        cy: side as i32,
+    };
+    let bitmap = unsafe { factory.GetImage(size, flags) }?;
+    let pixels = read_pixels(bitmap);
+    let _ = unsafe { DeleteObject(HGDIOBJ(bitmap.0)) };
+    let (width, height, mut pixels) = pixels?;
+    straighten_alpha(&mut pixels);
+
+    let factory = imaging::factory()?;
+    let source = unsafe {
+        factory.CreateBitmapFromMemory(
+            width,
+            height,
+            &GUID_WICPixelFormat32bppBGRA,
+            width * 4,
+            &pixels,
+        )
+    }?;
+    let png = imaging::encode(
+        &factory,
+        &GUID_ContainerFormatPng,
+        &source,
+        (width, height),
+        &GUID_WICPixelFormat32bppBGRA,
+    )?;
+    Ok(format!("data:image/png;base64,{}", STANDARD.encode(png)))
+}
+
+pub fn expand_environment(text: &str) -> String {
     let source = HSTRING::from(text);
     let length = unsafe { ExpandEnvironmentStringsW(&source, None) };
     let mut expanded = vec![0; length as usize];
@@ -200,6 +230,15 @@ fn straighten_alpha(pixels: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_are_told_from_programs_by_extension() {
+        assert!(is_picture(Path::new(r"C:\icons\spotify.PNG")));
+        assert!(is_picture(Path::new("photo.jpeg")));
+        assert!(!is_picture(Path::new(r"C:\Windows\notepad.exe")));
+        assert!(!is_picture(Path::new("app.ico")));
+        assert!(!is_picture(Path::new("no-extension")));
+    }
 
     #[test]
     fn program_names_lose_the_exe_extension() {
