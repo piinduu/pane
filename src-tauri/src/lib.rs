@@ -27,6 +27,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .manage(desktop::Backdrops::default())
         .invoke_handler(tauri::generate_handler![
+            commands::activate_app,
             commands::backdrop,
             commands::clock_format,
             commands::close_flyout,
@@ -119,7 +120,7 @@ fn watch_apps(app: &AppHandle) {
     let emitter = app.clone();
     match AppsWatch::start(path, dock::icon_size(app), move |apps| {
         if let Err(error) = emitter.emit(DOCK_APPS_EVENT, apps) {
-            eprintln!("the pinned apps could not be sent: {error}");
+            eprintln!("the dock apps could not be sent: {error}");
         }
     }) {
         Ok(watch) => {

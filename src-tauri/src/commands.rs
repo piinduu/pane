@@ -12,7 +12,7 @@ pub fn backdrop(window: WebviewWindow, backdrops: State<'_, Backdrops>) -> Optio
     backdrops.get(window.label())
 }
 
-/// The apps pinned to the dock, or `None` until they have been read.
+/// The apps in the dock, or `None` until they have been read.
 #[tauri::command]
 pub fn dock_apps(app: AppHandle) -> Option<Vec<DockApp>> {
     match app.try_state::<AppsWatch>() {
@@ -22,15 +22,30 @@ pub fn dock_apps(app: AppHandle) -> Option<Vec<DockApp>> {
     }
 }
 
+/// Launches an app in the dock again, even if it is running.
 #[tauri::command]
 pub fn launch_app(app: AppHandle, id: String) -> Result<(), String> {
-    let launched = app
+    with_dock_app(&app, &id, AppsWatch::launch)
+}
+
+/// Launches an app in the dock, brings it to the front, minimizes it or goes to its next window.
+#[tauri::command]
+pub fn activate_app(app: AppHandle, id: String) -> Result<(), String> {
+    with_dock_app(&app, &id, AppsWatch::activate)
+}
+
+fn with_dock_app(
+    app: &AppHandle,
+    id: &str,
+    act: fn(&AppsWatch, &str) -> bool,
+) -> Result<(), String> {
+    let done = app
         .try_state::<AppsWatch>()
-        .is_some_and(|apps| apps.launch(&id));
-    if launched {
+        .is_some_and(|apps| act(&apps, id));
+    if done {
         Ok(())
     } else {
-        Err(format!("{id} is not pinned to the dock"))
+        Err(format!("{id} is not in the dock"))
     }
 }
 

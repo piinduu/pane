@@ -7,18 +7,21 @@ use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use windows::Win32::Foundation::SIZE;
+use windows::Win32::Foundation::{PROPERTYKEY, SIZE};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits,
     GetObjectW, HBITMAP, HGDIOBJ, ReleaseDC,
 };
 use windows::Win32::Graphics::Imaging::{GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA};
+use windows::Win32::Storage::EnhancedStorage::{
+    PKEY_AppUserModel_ID, PKEY_FileDescription, PKEY_Link_TargetParsingPath,
+};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::UI::Shell::{
-    IShellItem, IShellItemImageFactory, SEE_MASK_IDLIST, SEE_MASK_NOASYNC,
-    SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetIDListFromObject, SIGDN_NORMALDISPLAY,
-    SIIGBF, SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY, ShellExecuteExW,
+    IShellItem, IShellItem2, IShellItemImageFactory, SEE_MASK_IDLIST, SEE_MASK_NOASYNC,
+    SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetIDListFromObject, SIGDN_FILESYSPATH,
+    SIGDN_NORMALDISPLAY, SIIGBF, SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{Error, HSTRING, Interface, Result};
@@ -49,6 +52,30 @@ impl App {
     pub fn name(&self) -> Result<String> {
         let name = CoString(unsafe { self.0.GetDisplayName(SIGDN_NORMALDISPLAY) }?);
         Ok(without_exe(&name.text()).to_owned())
+    }
+
+    /// What a program says it is (`Visual Studio Code` for `Code.exe`), which makes a better
+    /// name than its file. `None` for anything else.
+    pub fn description(&self) -> Option<String> {
+        self.property(&PKEY_FileDescription)
+    }
+
+    /// The AppUserModelID that Windows groups the app's windows by, if it has one.
+    pub fn app_id(&self) -> Option<String> {
+        self.property(&PKEY_AppUserModel_ID)
+    }
+
+    /// The program the app runs: what a Start menu entry or a shortcut points to, or the file
+    /// itself. Not necessarily a program: an entry can point to a folder or to a shell location.
+    pub fn program(&self) -> Option<String> {
+        self.property(&PKEY_Link_TargetParsingPath).or_else(|| {
+            CoString(unsafe { self.0.GetDisplayName(SIGDN_FILESYSPATH) }.ok()?).non_empty()
+        })
+    }
+
+    fn property(&self, key: &PROPERTYKEY) -> Option<String> {
+        let item: IShellItem2 = self.0.cast().ok()?;
+        CoString(unsafe { item.GetString(key) }.ok()?).non_empty()
     }
 
     /// The icon as a PNG data URL, `side` pixels square.

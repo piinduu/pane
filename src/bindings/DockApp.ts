@@ -2,11 +2,16 @@
 
 export type DockApp = { 
 /**
- * What the settings file calls the app, which is also what launches it.
+ * What launches the app: for a pinned app, what the settings file calls it; for any other,
+ * its AppID or the path of its program.
  */
 id: string, name: string, 
 /**
  * PNG data URL, as many pixels square as the dock's icons take on screen. Null if the shell
  * has none for the app.
  */
-icon: string | null, };
+icon: string | null, pinned: boolean, 
+/**
+ * Whether the app has at least one app window.
+ */
+running: boolean, };

@@ -22,11 +22,15 @@ const EDGE: DockApp = {
   id: 'MSEdge',
   name: 'Microsoft Edge',
   icon: 'data:image/png;base64,AAAA',
+  pinned: true,
+  running: false,
 }
 const TERMINAL: DockApp = {
   id: 'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App',
   name: 'Terminal',
   icon: null,
+  pinned: true,
+  running: true,
 }
 
 describe('AppDock', () => {
