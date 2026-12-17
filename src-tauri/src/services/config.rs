@@ -26,7 +26,9 @@ const DEFAULT: &str = r#"# Pane settings. Changes apply as soon as the file is s
 
 # Apps pinned to the dock, from left to right. `app` is either the AppID of an app in the Start
 # menu (`Get-StartApps` in PowerShell lists them) or the path to a program or a shortcut.
-# `name` is optional and replaces the name that Windows gives the app.
+# `name` is optional and replaces the name that Windows gives the app. `icon` is optional too: a
+# picture (.png, .jpg, .ico) or a program whose icon to show instead of the app's own. A relative
+# path starts at the folder of this file, so `icon = "icons/spotify.png"` works.
 
 [[dock.apps]]
 app = "Microsoft.Windows.Explorer"
@@ -60,6 +62,7 @@ pub struct Dock {
 pub struct PinnedApp {
     pub app: String,
     pub name: Option<String>,
+    pub icon: Option<String>,
 }
 
 #[derive(Debug)]
@@ -147,6 +150,7 @@ mod tests {
         PinnedApp {
             app: app.into(),
             name: None,
+            icon: None,
         }
     }
 
@@ -172,12 +176,13 @@ mod tests {
     }
 
     #[test]
-    fn apps_can_be_paths_and_have_their_own_name() {
+    fn apps_can_be_paths_and_have_their_own_name_and_icon() {
         let config = parse(
             r#"
             [[dock.apps]]
             app = 'C:\Program Files\App\app.exe'
             name = "My app"
+            icon = "icons/app.png"
             "#,
         )
         .unwrap();
@@ -187,6 +192,7 @@ mod tests {
             [PinnedApp {
                 app: r"C:\Program Files\App\app.exe".into(),
                 name: Some("My app".into()),
+                icon: Some("icons/app.png".into()),
             }]
         );
     }
