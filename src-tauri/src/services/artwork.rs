@@ -6,22 +6,18 @@ use base64::engine::general_purpose::STANDARD;
 use serde::Serialize;
 use ts_rs::TS;
 use windows::Storage::Streams::IRandomAccessStream;
-use windows::Win32::Foundation::{E_OUTOFMEMORY, E_POINTER};
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR,
-    GUID_WICPixelFormat32bppBGRA, IWICBitmapFrameDecode, IWICFormatConverter, IWICImagingFactory,
-    IWICPalette, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache, WICBitmapInterpolationModeFant,
-    WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
+    GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR, GUID_WICPixelFormat32bppBGRA,
+    IWICBitmapFrameDecode, IWICFormatConverter, IWICImagingFactory, IWICPalette,
+    WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
+    WICDecodeMetadataCacheOnDemand,
 };
-use windows::Win32::System::Com::StructuredStorage::IPropertyBag2;
-use windows::Win32::System::Com::{
-    CLSCTX_ALL, CoCreateInstance, IStream, STREAM_SEEK_END, STREAM_SEEK_SET,
-};
+use windows::Win32::System::Com::IStream;
 use windows::Win32::System::WinRT::CreateStreamOverRandomAccessStream;
-use windows::Win32::UI::Shell::SHCreateMemStream;
-use windows::core::{Error, GUID, Result};
+use windows::core::{GUID, Result};
 
 use super::backdrop::{self, Backdrop, BackdropImage, Rgb, Tone};
+use super::imaging;
 
 /// Shortest side of the cover sent to the page. The flyout shows it at 64 logical pixels, so it
 /// stays sharp up to 300 % scale.
@@ -44,8 +40,7 @@ pub struct Artwork {
 
 /// Reads a cover from the stream an app published it in. Needs COM on the calling thread.
 pub fn read(stream: &IRandomAccessStream) -> Result<Artwork> {
-    let factory: IWICImagingFactory =
-        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_ALL) }?;
+    let factory = imaging::factory()?;
     let stream: IStream = unsafe { CreateStreamOverRandomAccessStream(stream) }?;
     let frame = unsafe {
         factory
@@ -63,7 +58,14 @@ pub fn read(stream: &IRandomAccessStream) -> Result<Artwork> {
         cover_height,
         &GUID_WICPixelFormat24bppBGR,
     )?;
-    let jpeg = encode_jpeg(&factory, &cover, cover_width, cover_height)?;
+    // A JPEG of the cover is a tenth of a BMP, and the cover travels with every change of state.
+    let jpeg = imaging::encode(
+        &factory,
+        &GUID_ContainerFormatJpeg,
+        &cover,
+        (cover_width, cover_height),
+        &GUID_WICPixelFormat24bppBGR,
+    )?;
 
     let small = scaled(
         &factory,
@@ -115,45 +117,6 @@ fn scaled(
             WICBitmapPaletteTypeCustom,
         )?;
         Ok(converter)
-    }
-}
-
-// A JPEG of the cover is a tenth of a BMP, and the cover travels with every change of state.
-fn encode_jpeg(
-    factory: &IWICImagingFactory,
-    source: &IWICFormatConverter,
-    width: u32,
-    height: u32,
-) -> Result<Vec<u8>> {
-    unsafe {
-        let stream = SHCreateMemStream(None).ok_or_else(|| Error::from(E_OUTOFMEMORY))?;
-        let encoder = factory.CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())?;
-        encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
-        let mut frame = None;
-        encoder.CreateNewFrame(&mut frame, std::ptr::null_mut())?;
-        let frame = frame.ok_or_else(|| Error::from(E_POINTER))?;
-        frame.Initialize(None::<&IPropertyBag2>)?;
-        frame.SetSize(width, height)?;
-        let mut format = GUID_WICPixelFormat24bppBGR;
-        frame.SetPixelFormat(&mut format)?;
-        frame.WriteSource(source, std::ptr::null())?;
-        frame.Commit()?;
-        encoder.Commit()?;
-
-        let mut length = 0;
-        stream.Seek(0, STREAM_SEEK_END, Some(&mut length))?;
-        stream.Seek(0, STREAM_SEEK_SET, None)?;
-        let mut bytes = vec![0; length as usize];
-        let mut read = 0;
-        stream
-            .Read(
-                bytes.as_mut_ptr().cast(),
-                bytes.len() as u32,
-                Some(&mut read),
-            )
-            .ok()?;
-        bytes.truncate(read as usize);
-        Ok(bytes)
     }
 }
 

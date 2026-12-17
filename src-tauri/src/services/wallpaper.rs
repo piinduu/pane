@@ -9,17 +9,14 @@ use windows::Win32::Foundation::{
     COLORREF, CloseHandle, GENERIC_READ, HANDLE, RECT, WAIT_OBJECT_0,
 };
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, IWICBitmapFrameDecode,
-    IWICImagingFactory, IWICPalette, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant,
-    WICBitmapPaletteTypeCustom, WICBitmapTransformFlipHorizontal, WICBitmapTransformFlipVertical,
-    WICBitmapTransformOptions, WICBitmapTransformRotate0, WICBitmapTransformRotate90,
-    WICBitmapTransformRotate180, WICBitmapTransformRotate270, WICDecodeMetadataCacheOnDemand,
+    GUID_WICPixelFormat32bppBGRA, IWICBitmapFrameDecode, IWICImagingFactory, IWICPalette,
+    WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
+    WICBitmapTransformFlipHorizontal, WICBitmapTransformFlipVertical, WICBitmapTransformOptions,
+    WICBitmapTransformRotate0, WICBitmapTransformRotate90, WICBitmapTransformRotate180,
+    WICBitmapTransformRotate270, WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
-use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    CoUninitialize,
-};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, RegCloseKey,
     RegNotifyChangeKeyValue, RegOpenKeyExW,
@@ -34,6 +31,7 @@ use windows::Win32::UI::Shell::{
 use windows::core::{HSTRING, PCWSTR, PWSTR, Result, w};
 
 use super::backdrop::{Image, Picture, Placement, Rgb};
+use super::imaging;
 
 /// Longest side of the copy that is sampled. The backdrop is blurred far beyond this detail.
 const THUMBNAIL_SIDE: u32 = 1024;
@@ -58,22 +56,6 @@ pub struct Monitor {
     pub rect: RECT,
     /// Shared between monitors that show the same file, which is decoded once.
     pub picture: Option<Rc<Picture>>,
-}
-
-/// Keeps COM initialised on the current thread while it lives.
-pub struct Com(());
-
-impl Com {
-    pub fn init() -> Result<Self> {
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
-        Ok(Self(()))
-    }
-}
-
-impl Drop for Com {
-    fn drop(&mut self) {
-        unsafe { CoUninitialize() };
-    }
 }
 
 impl Desktop {
@@ -104,8 +86,7 @@ impl Desktop {
 pub fn read() -> Result<Desktop> {
     let wallpaper: IDesktopWallpaper =
         unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }?;
-    let factory: IWICImagingFactory =
-        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_ALL) }?;
+    let factory = imaging::factory()?;
 
     let placement = placement(unsafe { wallpaper.GetPosition() }?);
     let background = rgb(unsafe { wallpaper.GetBackgroundColor() }?);

@@ -21,7 +21,7 @@ use windows::core::{Error, Interface, Result, RuntimeType};
 use windows_future::{AsyncOperationCompletedHandler, IAsyncOperation};
 
 use super::artwork::{self, Artwork};
-use super::wallpaper::Com;
+use super::com::Com;
 
 /// Apps report one change as a burst of events: Spotify sends the title and the cover apart.
 const SETTLE: Duration = Duration::from_millis(150);
