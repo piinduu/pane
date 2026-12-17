@@ -1,10 +1,10 @@
 use tauri::{
-    AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    AppHandle, Manager, Monitor, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::HWND;
 
-use super::appbar;
+use super::appbar::{self, Edge, Placement};
+use super::monitor;
 
 const HEIGHT: f64 = 32.0;
 const LABEL_PREFIX: &str = "menubar-";
@@ -106,11 +106,11 @@ fn create(
 }
 
 fn place(hwnd: HWND, label: &str, monitor: &Monitor) {
-    if let Err(error) = appbar::dock_top(
-        hwnd,
-        monitor_rect(*monitor.position(), *monitor.size()),
-        bar_height(monitor.scale_factor()),
-    ) {
+    let placement = Placement {
+        edge: Edge::Top,
+        thickness: bar_height(monitor.scale_factor()),
+    };
+    if let Err(error) = appbar::place(hwnd, monitor::rect_of(monitor), placement) {
         eprintln!("{label} could not be placed: {error}");
     }
 }
@@ -125,15 +125,6 @@ fn label_for(device: Option<&str>, position: PhysicalPosition<i32>) -> String {
         None => format!("{}_{}", position.x, position.y),
     };
     format!("{LABEL_PREFIX}{id}")
-}
-
-fn monitor_rect(position: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> RECT {
-    RECT {
-        left: position.x,
-        top: position.y,
-        right: position.x + size.width as i32,
-        bottom: position.y + size.height as i32,
-    }
 }
 
 fn bar_height(scale_factor: f64) -> i32 {
@@ -156,29 +147,6 @@ mod tests {
         let label = label_for(None, PhysicalPosition::new(-1920, 0));
 
         assert_eq!(label, "menubar--1920_0");
-    }
-
-    #[test]
-    fn monitor_rect_covers_the_whole_monitor() {
-        let rect = monitor_rect(PhysicalPosition::new(0, 0), PhysicalSize::new(1920, 1080));
-
-        assert_eq!(
-            (rect.left, rect.top, rect.right, rect.bottom),
-            (0, 0, 1920, 1080)
-        );
-    }
-
-    #[test]
-    fn monitor_rect_keeps_negative_origin_of_secondary_monitors() {
-        let rect = monitor_rect(
-            PhysicalPosition::new(-2560, 0),
-            PhysicalSize::new(2560, 1440),
-        );
-
-        assert_eq!(
-            (rect.left, rect.top, rect.right, rect.bottom),
-            (-2560, 0, 0, 1440)
-        );
     }
 
     #[test]

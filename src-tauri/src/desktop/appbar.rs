@@ -34,11 +34,47 @@ struct AppBar {
     dock: Option<Dock>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Top,
+}
+
+/// Where a bar sits on its monitor: a band `thickness` pixels deep along `edge`, reserved for
+/// it and covered by its window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placement {
+    pub edge: Edge,
+    pub thickness: i32,
+}
+
+impl Placement {
+    fn shell_edge(self) -> u32 {
+        match self.edge {
+            Edge::Top => ABE_TOP,
+        }
+    }
+
+    /// The band along the edge of `monitor`.
+    fn band(self, monitor: RECT) -> RECT {
+        let mut band = monitor;
+        self.fit(&mut band);
+        band
+    }
+
+    /// Gives `band` the bar's thickness again from the edge side, after the shell has moved that
+    /// side to make room for other bars.
+    fn fit(self, band: &mut RECT) {
+        match self.edge {
+            Edge::Top => band.bottom = band.top + self.thickness,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Dock {
-    height: i32,
+    placement: Placement,
     requested: RECT,
-    rect: RECT,
+    window: RECT,
 }
 
 thread_local! {
@@ -59,46 +95,51 @@ pub fn register(hwnd: HWND, events: Events) -> bool {
     announced
 }
 
-pub fn dock_top(hwnd: HWND, monitor: RECT, height: i32) -> windows::core::Result<()> {
-    apply_dock(hwnd, monitor, height, true)
+/// Reserves the bar's band on `monitor` and moves its window there.
+pub fn place(hwnd: HWND, monitor: RECT, placement: Placement) -> windows::core::Result<()> {
+    apply_dock(hwnd, monitor, placement, true)
 }
 
 // Skipping an unchanged rect stops the loop where our ABM_SETPOS makes the shell send
 // ABN_POSCHANGED again. Display changes still force it, because the shell recalculates work
 // areas then even if our rect stays the same.
-fn apply_dock(hwnd: HWND, monitor: RECT, height: i32, force: bool) -> windows::core::Result<()> {
+fn apply_dock(
+    hwnd: HWND,
+    monitor: RECT,
+    placement: Placement,
+    force: bool,
+) -> windows::core::Result<()> {
     let mut abd = APPBARDATA {
-        uEdge: ABE_TOP,
-        rc: RECT {
-            bottom: monitor.top + height,
-            ..monitor
-        },
+        uEdge: placement.shell_edge(),
+        rc: placement.band(monitor),
         ..data(hwnd)
     };
 
     unsafe { SHAppBarMessage(ABM_QUERYPOS, &mut abd) };
-    abd.rc.bottom = abd.rc.top + height;
+    placement.fit(&mut abd.rc);
     let requested = abd.rc;
-    if !force && dock(hwnd).is_some_and(|dock| dock.requested == requested) {
+    if !force
+        && dock(hwnd).is_some_and(|dock| dock.placement == placement && dock.requested == requested)
+    {
         return Ok(());
     }
 
     set_dock(
         hwnd,
         Some(Dock {
-            height,
+            placement,
             requested,
-            rect: requested,
+            window: requested,
         }),
     );
     unsafe { SHAppBarMessage(ABM_SETPOS, &mut abd) };
-    let rect = abd.rc;
+    let window = abd.rc;
     set_dock(
         hwnd,
         Some(Dock {
-            height,
+            placement,
             requested,
-            rect,
+            window,
         }),
     );
 
@@ -106,10 +147,10 @@ fn apply_dock(hwnd: HWND, monitor: RECT, height: i32, force: bool) -> windows::c
         SetWindowPos(
             hwnd,
             None,
-            rect.left,
-            rect.top,
-            rect.right - rect.left,
-            rect.bottom - rect.top,
+            window.left,
+            window.top,
+            window.right - window.left,
+            window.bottom - window.top,
             SWP_NOZORDER | SWP_NOACTIVATE,
         )
     }
@@ -134,7 +175,7 @@ unsafe extern "system" fn subclass_proc(
     match msg {
         WM_WINDOWPOSCHANGING => {
             if let Some(dock) = dock(hwnd) {
-                let rect = dock.rect;
+                let rect = dock.window;
                 let pos = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
                 if !pos.flags.contains(SWP_NOMOVE) {
                     pos.x = rect.left;
@@ -189,30 +230,30 @@ fn on_shell_restarted(hwnd: HWND) {
         eprintln!("app bar could not be registered again after the shell restarted");
         return;
     }
-    let height = bar.dock.map(|dock| dock.height);
+    let placement = bar.dock.map(|dock| dock.placement);
     set_dock(hwnd, None);
-    if let Some(height) = height {
-        dock_on_current_monitor(hwnd, height);
+    if let Some(placement) = placement {
+        dock_on_current_monitor(hwnd, placement);
     }
     (bar.events.fullscreen)();
 }
 
 fn redock(hwnd: HWND) {
     if let Some(dock) = dock(hwnd) {
-        dock_on_current_monitor(hwnd, dock.height);
+        dock_on_current_monitor(hwnd, dock.placement);
     }
 }
 
-fn dock_on_current_monitor(hwnd: HWND, height: i32) {
+fn dock_on_current_monitor(hwnd: HWND, placement: Placement) {
     let Some(bounds) = monitor::rect(monitor::of(hwnd)) else {
         return;
     };
-    let before = dock(hwnd).map(|dock| dock.rect);
-    if let Err(error) = apply_dock(hwnd, bounds, height, false) {
+    let before = dock(hwnd).map(|dock| dock.window);
+    if let Err(error) = apply_dock(hwnd, bounds, placement, false) {
         eprintln!("app bar could not be placed again: {error}");
     }
     if let Some(bar) = appbar(hwnd)
-        && bar.dock.map(|dock| dock.rect) != before
+        && bar.dock.map(|dock| dock.window) != before
     {
         (bar.events.moved)();
     }
@@ -257,4 +298,30 @@ fn data(hwnd: HWND) -> APPBARDATA {
 
 fn key(hwnd: HWND) -> usize {
     hwnd.0 as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MONITOR: RECT = RECT {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+    };
+
+    fn sides(rect: RECT) -> (i32, i32, i32, i32) {
+        (rect.left, rect.top, rect.right, rect.bottom)
+    }
+
+    #[test]
+    fn top_bars_take_a_band_from_the_top() {
+        let placement = Placement {
+            edge: Edge::Top,
+            thickness: 32,
+        };
+
+        assert_eq!(sides(placement.band(MONITOR)), (0, 0, 1920, 32));
+    }
 }
