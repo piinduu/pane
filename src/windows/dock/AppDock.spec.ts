@@ -1,16 +1,21 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref, shallowRef } from 'vue'
+import type { BackdropImage } from '@/bindings/BackdropImage'
 import type { DockApp } from '@/bindings/DockApp'
 import type { Size } from '@/composables/useElementSize'
 import AppDock from './AppDock.vue'
 
 const apps = ref<DockApp[] | null>(null)
 const size = shallowRef<Size | null>(null)
+const backdrop = ref<BackdropImage | null>(null)
+const glassAllowed = ref(true)
 const launchApp = vi.hoisted(() => vi.fn())
 const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()))
 vi.mock('@/composables/useDockApps', () => ({ useDockApps: () => apps, launchApp }))
 vi.mock('@/composables/useElementSize', () => ({ useElementSize: () => size }))
+vi.mock('@/composables/useBackdrop', () => ({ useBackdrop: () => backdrop }))
+vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 
 const EDGE: DockApp = {
@@ -28,6 +33,8 @@ describe('AppDock', () => {
   beforeEach(() => {
     apps.value = [EDGE, TERMINAL]
     size.value = null
+    backdrop.value = null
+    glassAllowed.value = true
     vi.clearAllMocks()
   })
 
@@ -97,5 +104,35 @@ describe('AppDock', () => {
     await flushPromises()
 
     expect(invoke).toHaveBeenCalledWith('set_dock_size', { width: 112.5, height: 62 })
+  })
+
+  it('stays solid until there is a backdrop', () => {
+    const wrapper = mount(AppDock)
+
+    expect(wrapper.classes()).not.toContain('frame--glass')
+  })
+
+  it('shows the backdrop as glass', () => {
+    backdrop.value = { url: 'data:image/bmp;base64,AAAA', tone: 'dark' }
+    const wrapper = mount(AppDock)
+
+    expect(wrapper.classes()).toContain('frame--glass')
+    expect(wrapper.get('nav').attributes('style')).toContain('url(data:image/bmp;base64,AAAA)')
+  })
+
+  it('takes its colours from the tone of the wallpaper', () => {
+    backdrop.value = { url: 'data:image/bmp;base64,AAAA', tone: 'light' }
+    const wrapper = mount(AppDock)
+
+    expect(wrapper.classes()).toContain('frame--light')
+    expect(wrapper.classes()).not.toContain('frame--dark')
+  })
+
+  it('stays solid when Windows settings turn glass off', () => {
+    backdrop.value = { url: 'data:image/bmp;base64,AAAA', tone: 'dark' }
+    glassAllowed.value = false
+    const wrapper = mount(AppDock)
+
+    expect(wrapper.classes()).not.toContain('frame--glass')
   })
 })
