@@ -2,7 +2,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useBackdrop } from '@/composables/useBackdrop'
-import { launchApp, useDockApps } from '@/composables/useDockApps'
+import type { DockApp } from '@/bindings/DockApp'
+import { activateApp, launchApp, useDockApps } from '@/composables/useDockApps'
 import { useElementSize } from '@/composables/useElementSize'
 import { useGlass } from '@/composables/useGlass'
 
@@ -12,6 +13,8 @@ const OVERHANG = 40
 const NAME_INSET = 4
 
 const apps = useDockApps()
+// Rust sends the pinned apps first, so the running apps that are not pinned start here.
+const firstUnpinned = computed(() => apps.value?.findIndex((app) => !app.pinned) ?? -1)
 const frame = useTemplateRef<HTMLElement>('frame')
 const size = useElementSize(frame)
 
@@ -30,7 +33,19 @@ watch(size, (size) => {
   }
 })
 
-const hovered = ref<number | null>(null)
+// The same app can be pinned twice, so the id alone is no key for a pinned one. One that is not
+// pinned is keyed by id, so that it keeps its element when one before it closes.
+function itemKey(app: DockApp, index: number): string {
+  return app.pinned ? `pinned:${index}:${app.id}` : `unpinned:${app.id}`
+}
+
+// Kept by key and not by position: the list changes on its own as apps open and close, and the
+// icon under the mouse must stay the same app.
+const hoveredKey = ref<string | null>(null)
+const hovered = computed(() => {
+  const index = apps.value?.findIndex((app, i) => itemKey(app, i) === hoveredKey.value) ?? -1
+  return index === -1 ? null : index
+})
 // Whether the window has grown above the dock. The name waits for it, or it would show cut off
 // by the top of the window for a moment.
 const raised = ref(false)
@@ -48,6 +63,8 @@ watch(
     const request = ++latestRequest
     if (!wanted) {
       raised.value = false
+      // An app that closed under the mouse must not take the hover back if it opens again.
+      hoveredKey.value = null
     }
     invoke('set_dock_overhang', { overhang: wanted ? OVERHANG : 0 })
       .then(() => {
@@ -65,7 +82,7 @@ watch(
 // above still covering the windows there.
 function forgetHoverWhenHidden() {
   if (document.hidden) {
-    hovered.value = null
+    hoveredKey.value = null
   }
 }
 onMounted(() => document.addEventListener('visibilitychange', forgetHoverWhenHidden))
@@ -126,24 +143,32 @@ function closeFlyout() {
       :style="style"
       aria-label="Dock"
       @pointerdown="closeFlyout"
-      @pointerleave="hovered = null"
+      @pointerleave="hoveredKey = null"
     >
-      <!-- The same app can be pinned twice, so the id alone is no key. -->
-      <button
-        v-for="(app, index) in apps"
-        :key="`${index}:${app.id}`"
-        class="dock__app"
-        :class="{ 'dock__app--lifted': hovered === index }"
-        type="button"
-        :aria-label="app.name"
-        @pointerenter="hovered = index"
-        @click="launchApp(app.id)"
-      >
-        <img v-if="app.icon" class="dock__icon" :src="app.icon" alt="" draggable="false" />
-        <span v-else class="dock__icon dock__icon--missing" aria-hidden="true">
-          {{ app.name.charAt(0) }}
-        </span>
-      </button>
+      <template v-for="(app, index) in apps" :key="itemKey(app, index)">
+        <span
+          v-if="index === firstUnpinned && index > 0"
+          class="dock__separator"
+          role="separator"
+          aria-orientation="vertical"
+        />
+        <button
+          class="dock__app"
+          :class="{ 'dock__app--lifted': hovered === index, 'dock__app--running': app.running }"
+          type="button"
+          :aria-label="app.name"
+          @pointerenter="hoveredKey = itemKey(app, index)"
+          @click="activateApp(app.id)"
+          @mousedown.middle.prevent
+          @auxclick.middle="launchApp(app.id)"
+        >
+          <img v-if="app.icon" class="dock__icon" :src="app.icon" alt="" draggable="false" />
+          <span v-else class="dock__icon dock__icon--missing" aria-hidden="true">
+            {{ app.name.charAt(0) }}
+          </span>
+          <span class="dock__dot" aria-hidden="true" />
+        </button>
+      </template>
     </nav>
   </div>
 </template>
@@ -229,12 +254,48 @@ function closeFlyout() {
 }
 
 .dock__app {
+  position: relative;
   flex: none;
   padding: 0;
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
+  /* Once, when an app joins the dock: nothing moves while the dock is left alone. */
+  animation: dock-appear 180ms ease-out;
+}
+
+@keyframes dock-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Centred in the band under the icons, and still while the icon lifts. */
+.dock__dot {
+  position: absolute;
+  left: calc(50% - var(--dock-dot-size) / 2);
+  bottom: calc(-1 * (var(--dock-padding-bottom) + var(--dock-dot-size)) / 2);
+  width: var(--dock-dot-size);
+  height: var(--dock-dot-size);
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+
+.dock__app--running .dock__dot {
+  opacity: var(--dock-dot-opacity);
+}
+
+.dock__separator {
+  flex: none;
+  align-self: center;
+  width: 1px;
+  height: calc(var(--dock-icon-size) * 0.8);
+  margin-inline: var(--dock-separator-space);
+  background: currentColor;
+  opacity: var(--dock-separator-opacity);
 }
 
 .dock__icon {
@@ -260,6 +321,14 @@ function closeFlyout() {
   .dock__app--lifted .dock__icon,
   .dock__app:active .dock__icon {
     transform: none;
+  }
+
+  .dock__app {
+    animation: none;
+  }
+
+  .dock__dot {
+    transition: none;
   }
 }
 
