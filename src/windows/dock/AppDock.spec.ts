@@ -11,8 +11,13 @@ const size = shallowRef<Size | null>(null)
 const backdrop = ref<BackdropImage | null>(null)
 const glassAllowed = ref(true)
 const launchApp = vi.hoisted(() => vi.fn())
+const activateApp = vi.hoisted(() => vi.fn())
 const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()))
-vi.mock('@/composables/useDockApps', () => ({ useDockApps: () => apps, launchApp }))
+vi.mock('@/composables/useDockApps', () => ({
+  useDockApps: () => apps,
+  activateApp,
+  launchApp,
+}))
 vi.mock('@/composables/useElementSize', () => ({ useElementSize: () => size }))
 vi.mock('@/composables/useBackdrop', () => ({ useBackdrop: () => backdrop }))
 vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
@@ -30,6 +35,13 @@ const TERMINAL: DockApp = {
   name: 'Terminal',
   icon: null,
   pinned: true,
+  running: true,
+}
+const CODE: DockApp = {
+  id: 'C:\\Program Files\\Microsoft VS Code\\Code.exe',
+  name: 'Visual Studio Code',
+  icon: 'data:image/png;base64,BBBB',
+  pinned: false,
   running: true,
 }
 
@@ -85,12 +97,66 @@ describe('AppDock', () => {
     expect(wrapper.findAll('button')).toHaveLength(2)
   })
 
-  it('launches an app when it is clicked', async () => {
+  it('marks the apps that are running', () => {
+    const wrapper = mount(AppDock)
+
+    const buttons = wrapper.findAll('button')
+    expect(buttons[0]!.classes()).not.toContain('dock__app--running')
+    expect(buttons[1]!.classes()).toContain('dock__app--running')
+  })
+
+  it('shows running apps that are not pinned after a separator', () => {
+    apps.value = [EDGE, TERMINAL, CODE]
+    const wrapper = mount(AppDock)
+
+    const items = wrapper.findAll('nav > *')
+    expect(items.map((item) => item.attributes('role') ?? item.attributes('aria-label'))).toEqual([
+      'Microsoft Edge',
+      'Terminal',
+      'separator',
+      'Visual Studio Code',
+    ])
+  })
+
+  it('has no separator when every app is pinned', () => {
+    const wrapper = mount(AppDock)
+
+    expect(wrapper.find('[role="separator"]').exists()).toBe(false)
+  })
+
+  it('has no separator when no app is pinned', () => {
+    apps.value = [CODE]
+    const wrapper = mount(AppDock)
+
+    expect(wrapper.find('[role="separator"]').exists()).toBe(false)
+  })
+
+  it('activates an app when it is clicked', async () => {
     const wrapper = mount(AppDock)
 
     await wrapper.findAll('button')[1]!.trigger('click')
 
-    expect(launchApp).toHaveBeenCalledWith(TERMINAL.id)
+    expect(activateApp).toHaveBeenCalledWith(TERMINAL.id)
+    expect(launchApp).not.toHaveBeenCalled()
+  })
+
+  it('launches the app again on a middle click', async () => {
+    apps.value = [EDGE, CODE]
+    const wrapper = mount(AppDock)
+
+    await wrapper.findAll('button')[1]!.trigger('auxclick', { button: 1 })
+
+    expect(launchApp).toHaveBeenCalledWith(CODE.id)
+    expect(activateApp).not.toHaveBeenCalled()
+  })
+
+  it('ignores other extra buttons', async () => {
+    const wrapper = mount(AppDock)
+
+    await wrapper.findAll('button')[0]!.trigger('auxclick', { button: 3 })
+
+    expect(launchApp).not.toHaveBeenCalled()
+    expect(activateApp).not.toHaveBeenCalled()
   })
 
   it('closes the now playing flyout when it is clicked', async () => {

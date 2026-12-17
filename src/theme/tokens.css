@@ -41,6 +41,12 @@
   /* The icon under the mouse rises by this much, and its name shows this far above the dock. */
   --dock-lift: 6px;
   --dock-name-gap: 12px;
+  /* The mark under a running app and the line before the running apps that are not pinned, both
+     in the colour of the dock's text. */
+  --dock-dot-size: 4px;
+  --dock-dot-opacity: 0.75;
+  --dock-separator-space: 2px;
+  --dock-separator-opacity: 0.25;
   --dock-name-radius: 8px;
   --dock-name-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
   --dock-light-name: rgb(250 250 250 / 0.92);
