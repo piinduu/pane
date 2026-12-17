@@ -1,6 +1,7 @@
 mod appbar;
 mod backdrop;
 mod display;
+pub mod dock;
 pub mod flyout;
 mod fullscreen;
 mod menubar;
@@ -20,7 +21,6 @@ pub use backdrop::Backdrops;
 
 // Windows sends several display messages per change, and DPI and work areas settle a bit later.
 const DISPLAY_SETTLE_MS: u32 = 300;
-const DOCK_LABEL: &str = "dock";
 
 /// WebView2 arguments for every Pane window. All webviews share one browser process and profile,
 /// so they must use exactly the same arguments or creating the next one fails.
@@ -33,6 +33,11 @@ const EVENTS: appbar::Events = appbar::Events {
     fullscreen: on_fullscreen_changed,
     display: on_display_changed,
     moved: repaint_backdrops,
+};
+// The dock has no backdrop, so the shell moving it repaints nothing.
+const DOCK_EVENTS: appbar::Events = appbar::Events {
+    moved: ignore,
+    ..EVENTS
 };
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -49,6 +54,7 @@ pub fn setup(app: &AppHandle) {
     fullscreen::watch(on_fullscreen_changed);
     watch_display_from_dock(app);
     watch_wallpaper(app);
+    dock::setup(app, DOCK_EVENTS);
     sync_monitors();
 }
 
@@ -93,13 +99,14 @@ pub fn teardown(app: &AppHandle) {
     }
     fullscreen::unwatch();
     menubar::unregister_all(app);
+    dock::unregister(app);
 }
 
 // The menu bars hear display changes too, but there can be none of them (Windows listing no
 // monitors at startup), and then no later change would ever sync them. The dock always exists.
 fn watch_display_from_dock(app: &AppHandle) {
     let watched = app
-        .get_webview_window(DOCK_LABEL)
+        .get_webview_window(dock::LABEL)
         .and_then(|dock| dock.hwnd().ok())
         .is_some_and(|hwnd| display::watch(hwnd, on_display_changed));
     if !watched {
@@ -120,6 +127,7 @@ fn sync_monitors() {
     // A bar recreated later with the same label must not be shown just because the old one was
     // hidden by us, before it has been registered and placed.
     let destroyed = menubar::sync(app, EVENTS);
+    dock::place(app);
     HIDDEN.with_borrow_mut(|hidden| hidden.retain(|label| !destroyed.contains(label)));
     backdrop::forget(app, &destroyed);
     SYNCING.set(false);
@@ -131,6 +139,8 @@ fn sync_monitors() {
     backdrop::refresh(app);
     on_fullscreen_changed();
 }
+
+fn ignore() {}
 
 fn repaint_backdrops() {
     if let Some(app) = APP.get() {

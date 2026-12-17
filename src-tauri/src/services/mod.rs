@@ -1,7 +1,10 @@
+pub mod apps;
 pub mod artwork;
 pub mod backdrop;
 pub mod com;
+pub mod config;
 mod imaging;
 pub mod media;
+mod shell;
 pub mod system;
 pub mod wallpaper;

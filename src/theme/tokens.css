@@ -27,6 +27,9 @@
   --menubar-height: 32px;
   --dock-radius: 18px;
   --dock-padding: 6px;
+  --dock-gap: 4px;
+  /* ICON_SIZE in `src-tauri/src/desktop/dock.rs`, which reads the icons at this size. */
+  --dock-icon-size: 48px;
 }
 
 @media (prefers-color-scheme: dark) {

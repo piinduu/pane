@@ -4,9 +4,9 @@ use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::UI::Shell::{
-    ABE_TOP, ABM_ACTIVATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABM_WINDOWPOSCHANGED,
-    ABN_FULLSCREENAPP, ABN_POSCHANGED, APPBARDATA, DefSubclassProc, RemoveWindowSubclass,
-    SHAppBarMessage, SetWindowSubclass,
+    ABE_BOTTOM, ABE_TOP, ABM_ACTIVATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
+    ABM_WINDOWPOSCHANGED, ABN_FULLSCREENAPP, ABN_POSCHANGED, APPBARDATA, DefSubclassProc,
+    RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     RegisterWindowMessageW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
@@ -37,20 +37,23 @@ struct AppBar {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edge {
     Top,
+    Bottom,
 }
 
 /// Where a bar sits on its monitor: a band `thickness` pixels deep along `edge`, reserved for
-/// it and covered by its window.
+/// it. Its window covers the whole band, or with `width` only that many pixels in the middle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placement {
     pub edge: Edge,
     pub thickness: i32,
+    pub width: Option<i32>,
 }
 
 impl Placement {
     fn shell_edge(self) -> u32 {
         match self.edge {
             Edge::Top => ABE_TOP,
+            Edge::Bottom => ABE_BOTTOM,
         }
     }
 
@@ -66,6 +69,20 @@ impl Placement {
     fn fit(self, band: &mut RECT) {
         match self.edge {
             Edge::Top => band.bottom = band.top + self.thickness,
+            Edge::Bottom => band.top = band.bottom - self.thickness,
+        }
+    }
+
+    fn window(self, band: RECT) -> RECT {
+        let Some(width) = self.width else {
+            return band;
+        };
+        let width = width.min(band.right - band.left);
+        let left = band.left + (band.right - band.left - width) / 2;
+        RECT {
+            left,
+            right: left + width,
+            ..band
         }
     }
 }
@@ -129,11 +146,11 @@ fn apply_dock(
         Some(Dock {
             placement,
             requested,
-            window: requested,
+            window: placement.window(requested),
         }),
     );
     unsafe { SHAppBarMessage(ABM_SETPOS, &mut abd) };
-    let window = abd.rc;
+    let window = placement.window(abd.rc);
     set_dock(
         hwnd,
         Some(Dock {
@@ -320,8 +337,78 @@ mod tests {
         let placement = Placement {
             edge: Edge::Top,
             thickness: 32,
+            width: None,
         };
 
         assert_eq!(sides(placement.band(MONITOR)), (0, 0, 1920, 32));
+    }
+
+    #[test]
+    fn bottom_bars_take_a_band_from_the_bottom() {
+        let placement = Placement {
+            edge: Edge::Bottom,
+            thickness: 68,
+            width: None,
+        };
+
+        assert_eq!(sides(placement.band(MONITOR)), (0, 1012, 1920, 1080));
+    }
+
+    #[test]
+    fn a_band_moved_by_the_shell_keeps_its_thickness() {
+        let placement = Placement {
+            edge: Edge::Bottom,
+            thickness: 68,
+            width: None,
+        };
+        // The shell made room for a taskbar that is always shown.
+        let mut band = RECT {
+            bottom: 1032,
+            ..placement.band(MONITOR)
+        };
+
+        placement.fit(&mut band);
+
+        assert_eq!(sides(band), (0, 964, 1920, 1032));
+    }
+
+    #[test]
+    fn windows_cover_the_whole_band_by_default() {
+        let placement = Placement {
+            edge: Edge::Top,
+            thickness: 32,
+            width: None,
+        };
+        let band = placement.band(MONITOR);
+
+        assert_eq!(placement.window(band), band);
+    }
+
+    #[test]
+    fn narrow_windows_are_centred_in_their_band() {
+        let placement = Placement {
+            edge: Edge::Bottom,
+            thickness: 68,
+            width: Some(300),
+        };
+        let band = RECT {
+            left: -1920,
+            right: 0,
+            ..placement.band(MONITOR)
+        };
+
+        assert_eq!(sides(placement.window(band)), (-1110, 1012, -810, 1080));
+    }
+
+    #[test]
+    fn windows_never_get_wider_than_their_band() {
+        let placement = Placement {
+            edge: Edge::Bottom,
+            thickness: 68,
+            width: Some(5000),
+        };
+        let band = placement.band(MONITOR);
+
+        assert_eq!(placement.window(band), band);
     }
 }

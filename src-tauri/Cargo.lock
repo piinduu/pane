@@ -2325,6 +2325,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-single-instance",
+ "toml",
  "ts-rs",
  "windows",
  "windows-future",

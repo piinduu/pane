@@ -4,10 +4,13 @@ mod services;
 
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
-use desktop::flyout;
+use desktop::{dock, flyout};
+use services::apps::AppsWatch;
+use services::config;
 use services::media::MediaWatch;
 use services::system::GlassWatch;
 
+const DOCK_APPS_EVENT: &str = "dock-apps-changed";
 const GLASS_EVENT: &str = "glass-changed";
 const MEDIA_EVENT: &str = "media-changed";
 
@@ -27,9 +30,12 @@ pub fn run() {
             commands::backdrop,
             commands::clock_format,
             commands::close_flyout,
+            commands::dock_apps,
             commands::glass_allowed,
+            commands::launch_app,
             commands::media_action,
             commands::now_playing,
+            commands::set_dock_size,
             commands::toggle_flyout
         ])
         .on_window_event(|window, event| match event {
@@ -57,6 +63,7 @@ pub fn run() {
             // renderer process (~30 MB, measured in release).
             watch_glass(app.handle());
             watch_media(app.handle());
+            watch_apps(app.handle());
             Ok(())
         })
         .build(context)
@@ -97,5 +104,26 @@ fn watch_media(app: &AppHandle) {
             app.manage(watch);
         }
         Err(error) => eprintln!("media sessions cannot be followed: {error}"),
+    }
+}
+
+fn watch_apps(app: &AppHandle) {
+    let path = match app.path().app_config_dir() {
+        Ok(dir) => dir.join(config::FILE_NAME),
+        Err(error) => {
+            eprintln!("the settings folder is unknown: {error}");
+            return;
+        }
+    };
+    let emitter = app.clone();
+    match AppsWatch::start(path, dock::icon_size(app), move |apps| {
+        if let Err(error) = emitter.emit(DOCK_APPS_EVENT, apps) {
+            eprintln!("the pinned apps could not be sent: {error}");
+        }
+    }) {
+        Ok(watch) => {
+            app.manage(watch);
+        }
+        Err(error) => eprintln!("the pinned apps cannot be read: {error}"),
     }
 }
