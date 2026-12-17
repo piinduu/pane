@@ -14,8 +14,8 @@ impl Com {
         Ok(Self(()))
     }
 
-    /// For short-lived threads that call the shell directly, as `ShellExecuteEx` asks. The
-    /// thread must not block waiting on others while it lives, because it pumps no messages.
+    /// For threads that call the shell directly, as `ShellExecuteEx` asks. The thread must either
+    /// pump messages or be short-lived and never block waiting on others.
     pub fn init_single_threaded() -> Result<Self> {
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok()?;
         Ok(Self(()))
@@ -41,6 +41,11 @@ impl CoString {
             return String::new();
         }
         unsafe { self.0.to_string() }.unwrap_or_default()
+    }
+
+    /// The text, or `None` if it is empty.
+    pub fn non_empty(&self) -> Option<String> {
+        Some(self.text()).filter(|text| !text.is_empty())
     }
 }
 

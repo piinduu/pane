@@ -1,3 +1,4 @@
+pub mod app_windows;
 pub mod apps;
 pub mod artwork;
 pub mod backdrop;
