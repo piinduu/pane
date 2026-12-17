@@ -7,7 +7,8 @@ use windows::Win32::Foundation::RECT;
 
 use super::{menubar, monitor};
 use crate::services::backdrop::{self, BackdropImage, Layout};
-use crate::services::wallpaper::{self, Com};
+use crate::services::com::Com;
+use crate::services::wallpaper;
 
 const EVENT: &str = "backdrop-changed";
 
