@@ -14,9 +14,9 @@ pub const LABEL: &str = "dock";
 /// Logical pixels. The page lays its icons out at this size (`--dock-icon-size` in
 /// `src/theme/tokens.css`).
 const ICON_SIZE: f64 = 48.0;
-/// Logical pixels between the dock and the bottom of the monitor. The page draws the dock at the
-/// top of its window and leaves this strip transparent.
-const MARGIN: f64 = 6.0;
+/// Logical pixels between the dock and the bottom of the monitor, like the gap under the macOS
+/// dock. The page keeps this strip transparent (`--dock-margin` in `src/theme/tokens.css`).
+const MARGIN: f64 = 20.0;
 
 thread_local! {
     /// Size of the dock as the page laid it out, in CSS pixels. Unknown until the page says.
@@ -141,7 +141,7 @@ mod tests {
         let placement = placement(260.0, 62.0, 1.0);
 
         assert_eq!(placement.edge, Edge::Bottom);
-        assert_eq!(placement.thickness, 68);
+        assert_eq!(placement.thickness, 82);
         assert_eq!(placement.width, Some(260));
     }
 
@@ -149,7 +149,7 @@ mod tests {
     fn the_window_scales_with_the_monitor() {
         let placement = placement(260.0, 62.0, 1.5);
 
-        assert_eq!(placement.thickness, 102);
+        assert_eq!(placement.thickness, 123);
         assert_eq!(placement.width, Some(390));
     }
 
@@ -157,7 +157,7 @@ mod tests {
     fn fractional_sizes_round_up() {
         let placement = placement(260.4, 62.2, 1.25);
 
-        assert_eq!(placement.thickness, 86);
+        assert_eq!(placement.thickness, 103);
         assert_eq!(placement.width, Some(326));
     }
 
