@@ -16,7 +16,7 @@ use windows::Win32::Graphics::Imaging::{
     WICBitmapTransformRotate270, WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, RegCloseKey,
     RegNotifyChangeKeyValue, RegOpenKeyExW,
@@ -28,9 +28,10 @@ use windows::Win32::UI::Shell::{
     DESKTOP_WALLPAPER_POSITION, DWPOS_CENTER, DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH, DWPOS_TILE,
     DesktopWallpaper, IDesktopWallpaper,
 };
-use windows::core::{HSTRING, PCWSTR, PWSTR, Result, w};
+use windows::core::{HSTRING, PCWSTR, Result, w};
 
 use super::backdrop::{Image, Picture, Placement, Rgb};
+use super::com::CoString;
 use super::imaging;
 
 /// Longest side of the copy that is sampled. The backdrop is blurred far beyond this detail.
@@ -330,28 +331,6 @@ fn overlap(a: RECT, b: RECT) -> i64 {
 // COLORREF is 0x00BBGGRR.
 fn rgb(color: COLORREF) -> Rgb {
     [0, 8, 16].map(|shift| ((color.0 >> shift) & 0xff) as f32)
-}
-
-/// A string that COM allocated for us to free.
-struct CoString(PWSTR);
-
-impl CoString {
-    fn as_pcwstr(&self) -> PCWSTR {
-        PCWSTR(self.0.0)
-    }
-
-    fn text(&self) -> String {
-        if self.0.is_null() {
-            return String::new();
-        }
-        unsafe { self.0.to_string() }.unwrap_or_default()
-    }
-}
-
-impl Drop for CoString {
-    fn drop(&mut self) {
-        unsafe { CoTaskMemFree(Some(self.0.0 as *const _)) };
-    }
 }
 
 #[cfg(test)]

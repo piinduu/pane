@@ -1,17 +1,17 @@
 use std::cell::{Cell, RefCell};
 
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE,
-    GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
-    IsIconic, IsWindow, IsWindowVisible, IsZoomed, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WS_CAPTION, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_THICKFRAME,
+    GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindow, IsWindowVisible,
+    IsZoomed, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_CAPTION,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_THICKFRAME,
 };
 
 use super::monitor;
+use crate::services::window::{class_name, is_cloaked, process_of};
 
 #[derive(Clone, Copy)]
 struct FullscreenApp {
@@ -184,19 +184,6 @@ fn is_framed_maximized(zoomed: bool, style: u32) -> bool {
     zoomed && (style & WS_CAPTION.0 == WS_CAPTION.0 || style & WS_THICKFRAME.0 != 0)
 }
 
-fn is_cloaked(window: HWND) -> bool {
-    let mut cloaked: u32 = 0;
-    let result = unsafe {
-        DwmGetWindowAttribute(
-            window,
-            DWMWA_CLOAKED,
-            (&mut cloaked as *mut u32).cast(),
-            size_of::<u32>() as u32,
-        )
-    };
-    result.is_ok() && cloaked != 0
-}
-
 fn is_shell_ui(window: HWND) -> bool {
     let ex_style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
     is_shell_surface(&class_name(window), ex_style)
@@ -210,19 +197,6 @@ fn is_shell_surface(class: &str, ex_style: u32) -> bool {
     ex_style & WS_EX_TOOLWINDOW.0 != 0
         || matches!(class, "Progman" | "WorkerW")
         || (class == "Windows.UI.Core.CoreWindow" && ex_style & WS_EX_TOPMOST.0 != 0)
-}
-
-fn class_name(window: HWND) -> String {
-    // Longer class names are cut off, which is fine: none of the ones we look for is that long.
-    let mut buffer = [0u16; 64];
-    let len = unsafe { GetClassNameW(window, &mut buffer) };
-    String::from_utf16_lossy(&buffer[..len.max(0) as usize])
-}
-
-fn process_of(window: HWND) -> u32 {
-    let mut process = 0;
-    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
-    process
 }
 
 #[cfg(test)]

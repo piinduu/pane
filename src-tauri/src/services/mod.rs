@@ -8,3 +8,4 @@ pub mod media;
 mod shell;
 pub mod system;
 pub mod wallpaper;
+pub mod window;
