@@ -37,9 +37,10 @@ const EVENTS: appbar::Events = appbar::Events {
     moved: repaint_backdrops,
     shell_restarted: rehide_taskbar,
 };
-// The dock has no backdrop, so the shell moving it repaints nothing.
+
+/// The dock moving changes only what is behind the dock.
 const DOCK_EVENTS: appbar::Events = appbar::Events {
-    moved: ignore,
+    moved: repaint_dock_backdrop,
     ..EVENTS
 };
 
@@ -158,8 +159,6 @@ fn sync_monitors() {
     on_fullscreen_changed();
 }
 
-fn ignore() {}
-
 // Every bar hears the shell restart; after the first one the taskbar is already hidden.
 fn rehide_taskbar() {
     if let Some(dir) = APP.get().and_then(state_dir) {
@@ -170,6 +169,12 @@ fn rehide_taskbar() {
 fn repaint_backdrops() {
     if let Some(app) = APP.get() {
         backdrop::refresh(app);
+    }
+}
+
+fn repaint_dock_backdrop() {
+    if let Some(app) = APP.get() {
+        backdrop::refresh_dock(app);
     }
 }
 

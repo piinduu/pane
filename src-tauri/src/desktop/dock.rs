@@ -64,6 +64,8 @@ pub fn resize(app: &AppHandle, width: f64, height: f64) {
     }
     LAID_OUT.set(Some((width, height)));
     place(app);
+    // A new size covers another part of the wallpaper.
+    super::backdrop::refresh_dock(app);
 }
 
 /// Puts the dock at the bottom of the primary monitor, at that monitor's scale, and keeps its

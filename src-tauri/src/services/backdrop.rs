@@ -1,4 +1,4 @@
-//! The glass behind a menu bar: the part of the wallpaper the bar covers, blurred, as an image
+//! The glass behind a bar: the part of the wallpaper the bar covers, blurred, as an image
 //! the page can draw. Windows only blurs other windows through DWM, which some machines leave
 //! opaque, but nothing but the wallpaper is ever behind a bar that reserves its space.
 
@@ -73,20 +73,33 @@ pub fn render(layout: &Layout, bar: RECT, scale: f64) -> Backdrop {
     let cell = (CELL * scale).max(1.0);
     let width = cells(bar.right - bar.left, cell);
     let height = cells(bar.bottom - bar.top, cell);
-    // Real glass also takes colour from just outside its edge. Above the bar is the edge of the
-    // screen, so only the wallpaper below it is sampled.
-    let rows = height + (3.0 * SIGMA).ceil() as usize;
+    // Real glass also takes colour from just outside its edge, but past the edge of the screen
+    // there is nothing to take it from.
+    let reach = (3.0 * SIGMA).ceil() as usize;
+    let outside = |room: i32| (f64::from(room.max(0)) / cell).floor() as usize;
+    let left = outside(bar.left - layout.monitor.left).min(reach);
+    let right = outside(layout.monitor.right - bar.right).min(reach);
+    let above = outside(bar.top - layout.monitor.top).min(reach);
+    let below = outside(layout.monitor.bottom - bar.bottom).min(reach);
+    let columns = left + width + right;
+    let rows = above + height + below;
 
-    let mut pixels = Vec::with_capacity(width * rows);
+    let mut pixels = Vec::with_capacity(columns * rows);
     for row in 0..rows {
-        for column in 0..width {
-            let x = f64::from(bar.left) + (column as f64 + 0.5) * cell;
-            let y = f64::from(bar.top) + (row as f64 + 0.5) * cell;
+        for column in 0..columns {
+            let x = f64::from(bar.left) + (column as f64 - left as f64 + 0.5) * cell;
+            let y = f64::from(bar.top) + (row as f64 - above as f64 + 0.5) * cell;
             pixels.push(layout.color_at(x, y));
         }
     }
-    let mut pixels = blur(&pixels, width, SIGMA);
-    pixels.truncate(width * height);
+    let blurred = blur(&pixels, columns, SIGMA);
+    let pixels = blurred
+        .chunks(columns.max(1))
+        .skip(above)
+        .take(height)
+        .flat_map(|row| &row[left..left + width])
+        .copied()
+        .collect();
     Backdrop {
         width,
         height,
@@ -485,6 +498,42 @@ mod tests {
 
         assert_eq!((backdrop.width, backdrop.height), (240, 4));
         assert!(backdrop.pixels.iter().all(|p| close(*p, BLUE)));
+    }
+
+    #[test]
+    fn a_bar_at_the_bottom_takes_colour_from_above_and_never_from_off_screen() {
+        // Red down to y = 960 and green below, stretched over a 1000 x 1000 monitor. Off the
+        // screen is the blue background.
+        let mut picture = solid(1000, 1000, RED);
+        picture.thumbnail = Image {
+            width: 1,
+            height: 100,
+            pixels: (0..100)
+                .flat_map(|row| {
+                    if row < 96 {
+                        [0, 0, 255, 255]
+                    } else {
+                        [0, 255, 0, 255]
+                    }
+                })
+                .collect(),
+        };
+        let layout = layout(Some(&picture), Placement::Stretch, rect(0, 0, 1000, 1000));
+
+        let backdrop = render(&layout, rect(400, 960, 600, 1000), 1.0);
+
+        let row = |y: usize| &backdrop.pixels[y * backdrop.width..(y + 1) * backdrop.width];
+        let top = row(0)[backdrop.width / 2];
+        let bottom = row(backdrop.height - 1)[backdrop.width / 2];
+        assert!(
+            top[0] > bottom[0],
+            "the red above should bleed into the top"
+        );
+        assert!(bottom[1] > 200.0, "the bottom keeps the green behind it");
+        assert!(
+            backdrop.pixels.iter().all(|p| p[2] < 1.0),
+            "no blue from off screen"
+        );
     }
 
     #[test]
