@@ -23,6 +23,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{Error, HSTRING, Interface, Result};
 
+use super::com::CoString;
 use super::imaging;
 
 /// An app found by the shell, ready to give its name and icon or to be launched.
@@ -46,10 +47,8 @@ impl App {
     }
 
     pub fn name(&self) -> Result<String> {
-        let name = unsafe { self.0.GetDisplayName(SIGDN_NORMALDISPLAY) }?;
-        let text = unsafe { name.to_string() };
-        unsafe { CoTaskMemFree(Some(name.0 as *const c_void)) };
-        Ok(without_exe(&text?).to_owned())
+        let name = CoString(unsafe { self.0.GetDisplayName(SIGDN_NORMALDISPLAY) }?);
+        Ok(without_exe(&name.text()).to_owned())
     }
 
     /// The icon as a PNG data URL, `side` pixels square.
