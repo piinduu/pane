@@ -11,7 +11,6 @@ use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::Storage::Packaging::Appx::{
     APPLICATION_USER_MODEL_ID_MAX_LENGTH, GetApplicationUserModelId,
 };
-use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
     GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -31,7 +30,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, Error, PWSTR, Result, w};
 
-use super::com::{CoString, Com};
+use super::com::{Com, string_property};
 use super::window::{class_name, is_cloaked, process_of};
 
 /// The AppUserModelID that the taskbar gives File Explorer, whose folder windows carry none.
@@ -217,10 +216,7 @@ fn identify(
 
 fn window_app_id(window: HWND) -> Option<String> {
     let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(window) }.ok()?;
-    let mut value = unsafe { store.GetValue(&PKEY_AppUserModel_ID) }.ok()?;
-    let text = unsafe { PropVariantToStringAlloc(&value) };
-    let _ = unsafe { PropVariantClear(&mut value) };
-    CoString(text.ok()?).non_empty()
+    string_property(&store, &PKEY_AppUserModel_ID)
 }
 
 /// The AppID of a packaged process and the path of its program.
