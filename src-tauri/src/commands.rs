@@ -6,6 +6,7 @@ use crate::services::apps::{AppsWatch, DockApp};
 use crate::services::audio::{AudioWatch, Volume};
 use crate::services::backdrop::BackdropImage;
 use crate::services::media::{MediaAction, MediaWatch, NowPlaying};
+use crate::services::network::{Network, NetworkWatch};
 use crate::services::system;
 
 /// The blurred wallpaper behind the calling window, once it has been painted.
@@ -118,6 +119,13 @@ pub fn close_flyout(app: AppHandle) {
 #[tauri::command]
 pub fn flyout_panel() -> Panel {
     flyout::panel()
+}
+
+/// The connection the menu bar shows. `None` if nothing is connected, or if it cannot be
+/// followed.
+#[tauri::command]
+pub fn network(app: AppHandle) -> Option<Network> {
+    app.try_state::<NetworkWatch>()?.current()
 }
 
 /// The volume of the default output device. `None` if there is none, or if it cannot be followed.

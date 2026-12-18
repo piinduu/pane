@@ -10,11 +10,13 @@ use services::apps::AppsWatch;
 use services::audio::AudioWatch;
 use services::config;
 use services::media::MediaWatch;
+use services::network::NetworkWatch;
 use services::system::GlassWatch;
 
 const DOCK_APPS_EVENT: &str = "dock-apps-changed";
 const GLASS_EVENT: &str = "glass-changed";
 const MEDIA_EVENT: &str = "media-changed";
+const NETWORK_EVENT: &str = "network-changed";
 const VOLUME_EVENT: &str = "volume-changed";
 
 pub fn run() {
@@ -39,6 +41,7 @@ pub fn run() {
             commands::glass_allowed,
             commands::launch_app,
             commands::media_action,
+            commands::network,
             commands::now_playing,
             commands::set_dock_overhang,
             commands::set_dock_size,
@@ -73,6 +76,7 @@ pub fn run() {
             watch_glass(app.handle());
             watch_media(app.handle());
             watch_audio(app.handle());
+            watch_network(app.handle());
             watch_apps(app.handle());
             Ok(())
         })
@@ -131,6 +135,20 @@ fn watch_audio(app: &AppHandle) {
             app.manage(watch);
         }
         Err(error) => eprintln!("the volume cannot be followed: {error}"),
+    }
+}
+
+fn watch_network(app: &AppHandle) {
+    let emitter = app.clone();
+    match NetworkWatch::start(move |network| {
+        if let Err(error) = emitter.emit(NETWORK_EVENT, network) {
+            eprintln!("the network could not be sent: {error}");
+        }
+    }) {
+        Ok(watch) => {
+            app.manage(watch);
+        }
+        Err(error) => eprintln!("the network cannot be followed: {error}"),
     }
 }
 
