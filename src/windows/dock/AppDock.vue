@@ -6,6 +6,7 @@ import type { DockApp } from '@/bindings/DockApp'
 import { activateApp, launchApp, useDockApps } from '@/composables/useDockApps'
 import { useElementSize } from '@/composables/useElementSize'
 import { useGlass } from '@/composables/useGlass'
+import { closeFlyout } from '@/windows/flyout/control'
 
 /** CSS pixels the window reaches above the dock while a name shows. */
 const OVERHANG = 40
@@ -113,13 +114,6 @@ watch(
   },
   { flush: 'post' },
 )
-
-// The dock never takes focus, so the flyout does not lose it when the dock is clicked.
-function closeFlyout() {
-  invoke('close_flyout').catch((error: unknown) => {
-    console.error('the now playing flyout could not be closed:', error)
-  })
-}
 </script>
 
 <template>

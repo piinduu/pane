@@ -1,21 +1,23 @@
-//! The now playing flyout: one window for every menu bar, opened under the bar that asks for it.
+//! The flyout of the menu bar: one window for every bar and every widget, opened under the bar
+//! that asks for it with the panel of the widget that was clicked.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
+use ts_rs::TS;
 
 pub const LABEL: &str = "flyout";
+const PANEL_EVENT: &str = "flyout-panel-changed";
 
 // Logical pixels. The page draws the panel inside the window and leaves the margins for its
-// shadow (`src/windows/flyout/MediaFlyout.vue` uses the same values).
-const PANEL_WIDTH: f64 = 320.0;
-const PANEL_HEIGHT: f64 = 188.0;
+// shadow (`--flyout-inset` in `src/theme/tokens.css` holds the same values).
 const MARGIN_TOP: f64 = 4.0;
 const MARGIN_SIDE: f64 = 16.0;
 const MARGIN_BOTTOM: f64 = 24.0;
@@ -28,6 +30,32 @@ const EDGE: f64 = 8.0;
 /// while it is used. It is kept this long after closing, so that opening it again is instant.
 const KEEP_CLOSED: Duration = Duration::from_secs(20);
 
+/// What the flyout shows: each widget of the menu bar has its own panel in the one window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum Panel {
+    Media,
+}
+
+impl Panel {
+    /// Width and height of the panel in logical pixels, without the margins for its shadow.
+    fn size(self) -> (f64, f64) {
+        match self {
+            Self::Media => (320.0, 188.0),
+        }
+    }
+
+    /// Size of the window that holds the panel, margins included, in logical pixels.
+    fn window_size(self) -> (f64, f64) {
+        let (width, height) = self.size();
+        (
+            width + 2.0 * MARGIN_SIDE,
+            height + MARGIN_TOP + MARGIN_BOTTOM,
+        )
+    }
+}
+
 /// Counts openings and closings. A destroy scheduled at one closing is cancelled by any later one.
 static CHANGES: AtomicU64 = AtomicU64::new(0);
 
@@ -36,19 +64,43 @@ static CHANGES: AtomicU64 = AtomicU64::new(0);
 /// hold it while waiting for the main thread to run their window calls.
 static OPENED_FROM: Mutex<Option<String>> = Mutex::new(None);
 
-/// Opens the flyout under `bar`, centred on the widget that spans `left`..`right` (logical
-/// pixels from the bar's left edge). If it is already open under that bar, closes it instead.
-/// Creating the window waits for the event loop, so this must not run on the main thread.
-pub fn toggle(app: &AppHandle, bar: &WebviewWindow, left: f64, right: f64) -> tauri::Result<()> {
+/// The panel the page shows. Apart from `OPENED_FROM` because the page reads it from a command
+/// that runs on the main thread. Never held while taking `OPENED_FROM`.
+static SHOWN: Mutex<Panel> = Mutex::new(Panel::Media);
+
+/// Opens `panel` under `bar`, centred on the widget that spans `left`..`right` (logical pixels
+/// from the bar's left edge). If that panel is already open under that bar, closes it instead;
+/// if another one is open, shows `panel` in its place. Creating the window waits for the event
+/// loop, so this must not run on the main thread.
+pub fn toggle(
+    app: &AppHandle,
+    bar: &WebviewWindow,
+    panel: Panel,
+    left: f64,
+    right: f64,
+) -> tauri::Result<()> {
     let mut opened_from = opened_from();
     CHANGES.fetch_add(1, Ordering::SeqCst);
-    let flyout = match app.get_webview_window(LABEL) {
-        Some(flyout) if flyout.is_visible()? && opened_from.as_deref() == Some(bar.label()) => {
-            close(app);
-            return Ok(());
-        }
+    let existing = app.get_webview_window(LABEL);
+    let visible = match &existing {
+        Some(flyout) => flyout.is_visible()?,
+        None => false,
+    };
+    if closes(
+        visible,
+        opened_from.as_deref(),
+        self::panel(),
+        bar.label(),
+        panel,
+    ) {
+        close(app);
+        return Ok(());
+    }
+    // Before the window is created, so that a page that is still loading reads the new panel.
+    show_panel(app, panel);
+    let flyout = match existing {
         Some(flyout) => flyout,
-        None => create(app)?,
+        None => create(app, panel)?,
     };
     *opened_from = Some(bar.label().to_owned());
 
@@ -60,12 +112,14 @@ pub fn toggle(app: &AppHandle, bar: &WebviewWindow, left: f64, right: f64) -> ta
         origin.y + size.height as i32,
         size.width,
         scale,
+        panel,
         left,
         right,
     );
+    let (width, height) = panel.window_size();
     let size = PhysicalSize::new(
-        physical(PANEL_WIDTH + 2.0 * MARGIN_SIDE, scale) as u32,
-        physical(PANEL_HEIGHT + MARGIN_TOP + MARGIN_BOTTOM, scale) as u32,
+        physical(width, scale) as u32,
+        physical(height, scale) as u32,
     );
     // Moving to a monitor with another scale makes Windows resize the window to keep its logical
     // size, and that resize can shift it, so it is placed again once it has the right size.
@@ -74,6 +128,21 @@ pub fn toggle(app: &AppHandle, bar: &WebviewWindow, left: f64, right: f64) -> ta
     flyout.set_position(position)?;
     super::set_visible(&flyout, true)?;
     flyout.set_focus()
+}
+
+/// The panel the flyout shows, or showed last.
+pub fn panel() -> Panel {
+    *shown_panel()
+}
+
+/// Closes the flyout if it shows `panel`, for a panel that has nothing left to show. Holds the
+/// lock of `toggle`, so it cannot close a panel that a click is opening in its place. Must not
+/// run on the main thread.
+pub fn close_if_showing(app: &AppHandle, panel: Panel) {
+    let _opening = opened_from();
+    if self::panel() == panel {
+        close(app);
+    }
 }
 
 /// Hides the flyout, and destroys it if it is not opened again soon. Runs on any thread.
@@ -90,18 +159,32 @@ pub fn close(app: &AppHandle) {
     destroy_later(app);
 }
 
+/// Whether a click on the widget of `panel` in `bar` closes the flyout rather than opening it.
+fn closes(visible: bool, opened_from: Option<&str>, shown: Panel, bar: &str, panel: Panel) -> bool {
+    visible && opened_from == Some(bar) && shown == panel
+}
+
 fn opened_from() -> MutexGuard<'static, Option<String>> {
     OPENED_FROM.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+fn shown_panel() -> MutexGuard<'static, Panel> {
+    SHOWN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn show_panel(app: &AppHandle, panel: Panel) {
+    *shown_panel() = panel;
+    if let Err(error) = app.emit_to(LABEL, PANEL_EVENT, panel) {
+        eprintln!("the flyout panel could not be sent: {error}");
+    }
+}
+
+fn create(app: &AppHandle, panel: Panel) -> tauri::Result<WebviewWindow> {
+    let (width, height) = panel.window_size();
     // Transparent until the page has drawn, so it never flashes an empty panel.
     WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("flyout.html".into()))
-        .title("Pane now playing")
-        .inner_size(
-            PANEL_WIDTH + 2.0 * MARGIN_SIDE,
-            PANEL_HEIGHT + MARGIN_TOP + MARGIN_BOTTOM,
-        )
+        .title("Pane flyout")
+        .inner_size(width, height)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -142,19 +225,21 @@ fn destroy_later(app: &AppHandle) {
     }
 }
 
-/// Top-left corner of the flyout window, in physical pixels, for a bar at `bar_left` whose
-/// bottom edge is at `bar_bottom`.
+/// Top-left corner of the window that holds `panel`, in physical pixels, for a bar at
+/// `bar_left` whose bottom edge is at `bar_bottom`.
 fn place(
     bar_left: i32,
     bar_bottom: i32,
     bar_width: u32,
     scale: f64,
+    panel: Panel,
     left: f64,
     right: f64,
 ) -> PhysicalPosition<i32> {
     let width = f64::from(bar_width) / scale;
-    let centred = (left + right) / 2.0 - PANEL_WIDTH / 2.0;
-    let panel_left = centred.min(width - EDGE - PANEL_WIDTH).max(EDGE);
+    let (panel_width, _) = panel.size();
+    let centred = (left + right) / 2.0 - panel_width / 2.0;
+    let panel_left = centred.min(width - EDGE - panel_width).max(EDGE);
     PhysicalPosition::new(
         bar_left + physical(panel_left - MARGIN_SIDE, scale),
         bar_bottom + physical(GAP - MARGIN_TOP, scale),
@@ -171,15 +256,15 @@ mod tests {
 
     #[test]
     fn panel_is_centred_under_the_widget() {
-        let position = place(0, 32, 1920, 1.0, 1400.0, 1600.0);
+        let position = place(0, 32, 1920, 1.0, Panel::Media, 1400.0, 1600.0);
 
         assert_eq!(position, PhysicalPosition::new(1340 - 16, 32 + 2));
     }
 
     #[test]
     fn panel_stays_inside_the_monitor() {
-        let near_right = place(0, 32, 1920, 1.0, 1800.0, 1910.0);
-        let near_left = place(0, 32, 1920, 1.0, 0.0, 40.0);
+        let near_right = place(0, 32, 1920, 1.0, Panel::Media, 1800.0, 1910.0);
+        let near_left = place(0, 32, 1920, 1.0, Panel::Media, 0.0, 40.0);
 
         assert_eq!(near_right.x, 1920 - 8 - 320 - 16);
         assert_eq!(near_left.x, 8 - 16);
@@ -188,12 +273,63 @@ mod tests {
     #[test]
     fn placement_follows_the_scale_and_the_monitor_origin() {
         // A 2560 px wide monitor at 125 %, to the left of the primary one.
-        let position = place(-2560, 40, 2560, 1.25, 1000.0, 1200.0);
+        let position = place(-2560, 40, 2560, 1.25, Panel::Media, 1000.0, 1200.0);
 
         assert_eq!(
             position.x,
             -2560 + ((940.0 - 16.0) * 1.25_f64).round() as i32
         );
         assert_eq!(position.y, 40 + (2.0 * 1.25_f64).round() as i32);
+    }
+
+    #[test]
+    fn the_window_leaves_room_around_the_panel_for_its_shadow() {
+        assert_eq!(Panel::Media.window_size(), (320.0 + 32.0, 188.0 + 28.0));
+    }
+
+    #[test]
+    fn a_click_on_the_open_panel_closes_it() {
+        let open = Some("menubar-DISPLAY1");
+
+        assert!(closes(
+            true,
+            open,
+            Panel::Media,
+            "menubar-DISPLAY1",
+            Panel::Media
+        ));
+    }
+
+    #[test]
+    fn a_click_on_a_closed_panel_opens_it() {
+        let last = Some("menubar-DISPLAY1");
+
+        assert!(!closes(
+            false,
+            last,
+            Panel::Media,
+            "menubar-DISPLAY1",
+            Panel::Media
+        ));
+        assert!(!closes(
+            false,
+            None,
+            Panel::Media,
+            "menubar-DISPLAY1",
+            Panel::Media
+        ));
+    }
+
+    #[test]
+    fn a_click_in_another_bar_moves_the_panel_there() {
+        let open = Some("menubar-DISPLAY1");
+
+        assert!(!closes(
+            true,
+            open,
+            Panel::Media,
+            "menubar-DISPLAY2",
+            Panel::Media
+        ));
     }
 }

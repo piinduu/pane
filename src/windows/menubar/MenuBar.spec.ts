@@ -34,7 +34,7 @@ describe('MenuBar', () => {
     expect(wrapper.find('menu-clock-stub').exists()).toBe(true)
   })
 
-  it('closes the now playing flyout when it is clicked', async () => {
+  it('closes the flyout when it is clicked', async () => {
     const wrapper = mountBar()
 
     await wrapper.get('header').trigger('pointerdown')

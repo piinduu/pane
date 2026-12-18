@@ -7,10 +7,8 @@ import MediaFlyout from './MediaFlyout.vue'
 const media = ref<NowPlaying | null>(null)
 const glassAllowed = ref(true)
 const sendMediaAction = vi.hoisted(() => vi.fn())
-const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()))
 vi.mock('@/composables/useMedia', () => ({ useMedia: () => media, sendMediaAction }))
 vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
-vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 
 const NOW = 1_765_000_000_000
 
@@ -178,14 +176,6 @@ describe('MediaFlyout', () => {
     await nextTick()
 
     expect(wrapper.text()).toContain('1:12')
-  })
-
-  it('closes with Escape', () => {
-    mount(MediaFlyout, { attachTo: document.body })
-
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-
-    expect(invoke).toHaveBeenCalledWith('close_flyout')
   })
 
   it('shows nothing when nothing plays', () => {

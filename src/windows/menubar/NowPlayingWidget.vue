@@ -1,21 +1,11 @@
 <script setup lang="ts">
-import { invoke } from '@tauri-apps/api/core'
 import { useTemplateRef } from 'vue'
 import MediaIcon from '@/components/MediaIcon.vue'
 import { sendMediaAction, useMedia } from '@/composables/useMedia'
+import { toggleFlyout } from '@/windows/flyout/control'
 
 const media = useMedia()
 const root = useTemplateRef('root')
-
-function toggleFlyout() {
-  const rect = root.value?.getBoundingClientRect()
-  if (!rect) {
-    return
-  }
-  invoke('toggle_flyout', { left: rect.left, right: rect.right }).catch((error: unknown) => {
-    console.error('the now playing flyout could not be opened:', error)
-  })
-}
 </script>
 
 <template>
@@ -24,7 +14,7 @@ function toggleFlyout() {
     <button
       class="now-playing__open"
       :aria-label="media.artist ? `${media.title}, ${media.artist}` : media.title"
-      @click="toggleFlyout"
+      @click="toggleFlyout('media', root)"
     >
       <img v-if="media.artwork" class="now-playing__cover" :src="media.artwork.url" alt="" />
       <span v-else class="now-playing__cover now-playing__cover--empty">

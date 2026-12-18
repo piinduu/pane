@@ -87,6 +87,9 @@ describe('NowPlayingWidget', () => {
 
     await wrapper.get('.now-playing__open').trigger('click')
 
-    expect(invoke).toHaveBeenCalledWith('toggle_flyout', expect.objectContaining({ left: 0 }))
+    expect(invoke).toHaveBeenCalledWith(
+      'toggle_flyout',
+      expect.objectContaining({ panel: 'media', left: 0 }),
+    )
   })
 })

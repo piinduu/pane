@@ -159,7 +159,7 @@ describe('AppDock', () => {
     expect(activateApp).not.toHaveBeenCalled()
   })
 
-  it('closes the now playing flyout when it is clicked', async () => {
+  it('closes the flyout when it is clicked', async () => {
     const wrapper = mount(AppDock)
 
     await wrapper.get('nav').trigger('pointerdown')
