@@ -12,7 +12,9 @@ vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 
 function mountBar() {
-  return mount(MenuBar, { global: { stubs: { MenuClock: true, NowPlayingWidget: true } } })
+  return mount(MenuBar, {
+    global: { stubs: { MenuClock: true, NowPlayingWidget: true, VolumeWidget: true } },
+  })
 }
 
 describe('MenuBar', () => {
@@ -27,11 +29,15 @@ describe('MenuBar', () => {
     expect(wrapper.text()).toContain('Pane')
   })
 
-  it('shows what is playing and the clock', () => {
+  it('shows what is playing, the volume and the clock, in that order', () => {
     const wrapper = mountBar()
+    const widgets = wrapper.findAll('now-playing-widget-stub, volume-widget-stub, menu-clock-stub')
 
-    expect(wrapper.find('now-playing-widget-stub').exists()).toBe(true)
-    expect(wrapper.find('menu-clock-stub').exists()).toBe(true)
+    expect(widgets.map((widget) => widget.element.tagName.toLowerCase())).toEqual([
+      'now-playing-widget-stub',
+      'volume-widget-stub',
+      'menu-clock-stub',
+    ])
   })
 
   it('closes the flyout when it is clicked', async () => {

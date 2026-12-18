@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, ref } from 'vue'
+import { h, nextTick, ref } from 'vue'
 import type { Panel } from '@/bindings/Panel'
 import FlyoutRoot from './FlyoutRoot.vue'
 
@@ -9,7 +9,10 @@ const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()))
 vi.mock('@/composables/useRustValue', () => ({ useRustValue: () => panel }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 vi.mock('./MediaFlyout.vue', () => ({
-  default: defineComponent({ render: () => h('section', { class: 'media' }) }),
+  default: { render: () => h('section', { class: 'media' }) },
+}))
+vi.mock('./VolumeFlyout.vue', () => ({
+  default: { render: () => h('section', { class: 'volume' }) },
 }))
 
 describe('FlyoutRoot', () => {
@@ -31,11 +34,15 @@ describe('FlyoutRoot', () => {
     expect(wrapper.html()).not.toContain('section')
   })
 
-  it('shows the panel Rust asks for', () => {
+  it('shows the panel Rust asks for', async () => {
     panel.value = 'media'
     wrapper = mount(FlyoutRoot)
-
     expect(wrapper.find('.media').exists()).toBe(true)
+
+    panel.value = 'volume'
+    await nextTick()
+    expect(wrapper.find('.volume').exists()).toBe(true)
+    expect(wrapper.find('.media').exists()).toBe(false)
   })
 
   it('closes with Escape', () => {

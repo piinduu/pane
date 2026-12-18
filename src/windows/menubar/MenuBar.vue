@@ -5,6 +5,7 @@ import { useGlass } from '@/composables/useGlass'
 import { closeFlyout } from '@/windows/flyout/control'
 import MenuClock from './MenuClock.vue'
 import NowPlayingWidget from './NowPlayingWidget.vue'
+import VolumeWidget from './VolumeWidget.vue'
 
 const backdrop = useBackdrop()
 const glassAllowed = useGlass()
@@ -21,7 +22,9 @@ const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.u
   >
     <span class="menubar__title">Pane</span>
     <div class="menubar__status">
+      <!-- Music first: its width changes with the song, and the icons after it stay put. -->
       <NowPlayingWidget />
+      <VolumeWidget />
       <MenuClock />
     </div>
   </header>

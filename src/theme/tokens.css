@@ -24,6 +24,8 @@
      src-tauri/src/desktop/flyout.rs. */
   --flyout-inset: 4px 16px 24px;
   --flyout-radius: 18px;
+  --slider-thumb: rgb(255 255 255);
+  --slider-thumb-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 0 0 0.5px rgb(0 0 0 / 0.15);
   --flyout-shadow: 0 10px 22px -6px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(0 0 0 / 0.08);
   --flyout-highlight: inset 0 1px 0 rgb(255 255 255 / 0.22);
 

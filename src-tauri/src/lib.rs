@@ -120,6 +120,9 @@ fn watch_media(app: &AppHandle) {
 fn watch_audio(app: &AppHandle) {
     let emitter = app.clone();
     match AudioWatch::start(move |volume| {
+        if volume.is_none() {
+            flyout::close_if_showing(&emitter, Panel::Volume);
+        }
         if let Err(error) = emitter.emit(VOLUME_EVENT, volume) {
             eprintln!("the volume could not be sent: {error}");
         }
