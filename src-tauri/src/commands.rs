@@ -1,5 +1,6 @@
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
+use crate::desktop::flyout::Panel;
 use crate::desktop::{Backdrops, dock, flyout};
 use crate::services::apps::{AppsWatch, DockApp};
 use crate::services::backdrop::BackdropImage;
@@ -93,20 +94,27 @@ pub fn media_action(app: AppHandle, action: MediaAction) {
     }
 }
 
-/// Opens the now playing flyout under the calling bar, centred on the widget at `left`..`right`
+/// Opens `panel` in the flyout under the calling bar, centred on the widget at `left`..`right`
 /// (CSS pixels), or closes it. Async because it may create the window, which deadlocks a command
 /// that runs on the main thread.
 #[tauri::command]
 pub async fn toggle_flyout(
     app: AppHandle,
     window: WebviewWindow,
+    panel: Panel,
     left: f64,
     right: f64,
 ) -> Result<(), String> {
-    flyout::toggle(&app, &window, left, right).map_err(|error| error.to_string())
+    flyout::toggle(&app, &window, panel, left, right).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 pub fn close_flyout(app: AppHandle) {
     flyout::close(&app);
+}
+
+/// The panel the flyout shows.
+#[tauri::command]
+pub fn flyout_panel() -> Panel {
+    flyout::panel()
 }

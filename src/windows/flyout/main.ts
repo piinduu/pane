@@ -1,5 +1,5 @@
 import { createApp } from 'vue'
 import '@/theme/index.css'
-import MediaFlyout from './MediaFlyout.vue'
+import FlyoutRoot from './FlyoutRoot.vue'
 
-createApp(MediaFlyout).mount('#app')
+createApp(FlyoutRoot).mount('#app')

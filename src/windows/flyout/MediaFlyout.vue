@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { invoke } from '@tauri-apps/api/core'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import type { Repeat } from '@/bindings/Repeat'
 import MediaIcon from '@/components/MediaIcon.vue'
 import { useGlass } from '@/composables/useGlass'
@@ -60,19 +59,7 @@ function seek(event: Event) {
   sendMediaAction({ kind: 'seek', position: value })
 }
 
-function closeOnEscape(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    invoke('close_flyout').catch((error: unknown) => {
-      console.error('the now playing flyout could not be closed:', error)
-    })
-  }
-}
-
-onMounted(() => window.addEventListener('keydown', closeOnEscape))
-onUnmounted(() => {
-  window.removeEventListener('keydown', closeOnEscape)
-  clearTimeout(seekTimer)
-})
+onUnmounted(() => clearTimeout(seekTimer))
 </script>
 
 <template>
@@ -161,14 +148,13 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* The window is larger than the panel: the margins hold its shadow and must match the ones in
-   src-tauri/src/desktop/flyout.rs. */
+/* The window is larger than the panel: the margins hold its shadow (`--flyout-inset`). */
 .flyout {
   --accent: currentColor;
   --track: color-mix(in srgb, currentColor 22%, transparent);
 
   position: fixed;
-  inset: 4px 16px 24px;
+  inset: var(--flyout-inset);
   display: flex;
   flex-direction: column;
   justify-content: space-between;

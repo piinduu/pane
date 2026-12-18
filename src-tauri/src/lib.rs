@@ -4,7 +4,8 @@ mod services;
 
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
-use desktop::{dock, flyout};
+use desktop::dock;
+use desktop::flyout::{self, Panel};
 use services::apps::AppsWatch;
 use services::config;
 use services::media::MediaWatch;
@@ -32,6 +33,7 @@ pub fn run() {
             commands::clock_format,
             commands::close_flyout,
             commands::dock_apps,
+            commands::flyout_panel,
             commands::glass_allowed,
             commands::launch_app,
             commands::media_action,
@@ -96,7 +98,7 @@ fn watch_media(app: &AppHandle) {
     let emitter = app.clone();
     match MediaWatch::start(move |now_playing| {
         if now_playing.is_none() {
-            flyout::close(&emitter);
+            flyout::close_if_showing(&emitter, Panel::Media);
         }
         if let Err(error) = emitter.emit(MEDIA_EVENT, now_playing) {
             eprintln!("the media change could not be sent: {error}");
