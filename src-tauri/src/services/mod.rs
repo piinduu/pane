@@ -1,6 +1,7 @@
 pub mod app_windows;
 pub mod apps;
 pub mod artwork;
+pub mod audio;
 pub mod backdrop;
 pub mod com;
 pub mod config;

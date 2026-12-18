@@ -3,6 +3,7 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 use crate::desktop::flyout::Panel;
 use crate::desktop::{Backdrops, dock, flyout};
 use crate::services::apps::{AppsWatch, DockApp};
+use crate::services::audio::{AudioWatch, Volume};
 use crate::services::backdrop::BackdropImage;
 use crate::services::media::{MediaAction, MediaWatch, NowPlaying};
 use crate::services::system;
@@ -117,4 +118,25 @@ pub fn close_flyout(app: AppHandle) {
 #[tauri::command]
 pub fn flyout_panel() -> Panel {
     flyout::panel()
+}
+
+/// The volume of the default output device. `None` if there is none, or if it cannot be followed.
+#[tauri::command]
+pub fn volume(app: AppHandle) -> Option<Volume> {
+    app.try_state::<AudioWatch>()?.current()
+}
+
+/// Sets the volume of the default output device, in percent.
+#[tauri::command]
+pub fn set_volume(app: AppHandle, level: u8) {
+    if let Some(audio) = app.try_state::<AudioWatch>() {
+        audio.set_level(level);
+    }
+}
+
+#[tauri::command]
+pub fn set_muted(app: AppHandle, muted: bool) {
+    if let Some(audio) = app.try_state::<AudioWatch>() {
+        audio.set_muted(muted);
+    }
 }
