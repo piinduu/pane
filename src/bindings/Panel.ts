@@ -3,4 +3,4 @@
 /**
  * What the flyout shows: each widget of the menu bar has its own panel in the one window.
  */
-export type Panel = "media";
+export type Panel = "media" | "volume";

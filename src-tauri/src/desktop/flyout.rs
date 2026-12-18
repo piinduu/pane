@@ -36,6 +36,7 @@ const KEEP_CLOSED: Duration = Duration::from_secs(20);
 #[ts(export)]
 pub enum Panel {
     Media,
+    Volume,
 }
 
 impl Panel {
@@ -43,6 +44,7 @@ impl Panel {
     fn size(self) -> (f64, f64) {
         match self {
             Self::Media => (320.0, 188.0),
+            Self::Volume => (300.0, 92.0),
         }
     }
 
@@ -285,6 +287,7 @@ mod tests {
     #[test]
     fn the_window_leaves_room_around_the_panel_for_its_shadow() {
         assert_eq!(Panel::Media.window_size(), (320.0 + 32.0, 188.0 + 28.0));
+        assert_eq!(Panel::Volume.window_size(), (300.0 + 32.0, 92.0 + 28.0));
     }
 
     #[test]
@@ -331,5 +334,27 @@ mod tests {
             "menubar-DISPLAY2",
             Panel::Media
         ));
+    }
+
+    #[test]
+    fn a_click_on_another_widget_shows_its_panel_instead() {
+        let open = Some("menubar-DISPLAY1");
+
+        assert!(!closes(
+            true,
+            open,
+            Panel::Media,
+            "menubar-DISPLAY1",
+            Panel::Volume
+        ));
+    }
+
+    #[test]
+    fn each_panel_is_centred_under_its_own_widget() {
+        let media = place(0, 32, 1920, 1.0, Panel::Media, 1400.0, 1600.0);
+        let volume = place(0, 32, 1920, 1.0, Panel::Volume, 1400.0, 1600.0);
+
+        assert_eq!(media.x, 1500 - 160 - 16);
+        assert_eq!(volume.x, 1500 - 150 - 16);
     }
 }
