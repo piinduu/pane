@@ -8,6 +8,7 @@ pub mod config;
 mod imaging;
 pub mod media;
 pub mod network;
+pub mod pages;
 mod shell;
 pub mod system;
 pub mod wallpaper;

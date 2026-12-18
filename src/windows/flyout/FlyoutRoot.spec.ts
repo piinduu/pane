@@ -11,6 +11,9 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 vi.mock('./MediaFlyout.vue', () => ({
   default: { render: () => h('section', { class: 'media' }) },
 }))
+vi.mock('./NetworkFlyout.vue', () => ({
+  default: { render: () => h('section', { class: 'network' }) },
+}))
 vi.mock('./VolumeFlyout.vue', () => ({
   default: { render: () => h('section', { class: 'volume' }) },
 }))
@@ -39,10 +42,15 @@ describe('FlyoutRoot', () => {
     wrapper = mount(FlyoutRoot)
     expect(wrapper.find('.media').exists()).toBe(true)
 
+    panel.value = 'network'
+    await nextTick()
+    expect(wrapper.find('.network').exists()).toBe(true)
+    expect(wrapper.find('.media').exists()).toBe(false)
+
     panel.value = 'volume'
     await nextTick()
     expect(wrapper.find('.volume').exists()).toBe(true)
-    expect(wrapper.find('.media').exists()).toBe(false)
+    expect(wrapper.find('.network').exists()).toBe(false)
   })
 
   it('closes with Escape', () => {

@@ -43,6 +43,7 @@ pub fn run() {
             commands::media_action,
             commands::network,
             commands::now_playing,
+            commands::open_system_page,
             commands::set_dock_overhang,
             commands::set_dock_size,
             commands::set_muted,

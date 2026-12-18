@@ -7,6 +7,7 @@ use crate::services::audio::{AudioWatch, Volume};
 use crate::services::backdrop::BackdropImage;
 use crate::services::media::{MediaAction, MediaWatch, NowPlaying};
 use crate::services::network::{Network, NetworkWatch};
+use crate::services::pages::SystemPage;
 use crate::services::system;
 
 /// The blurred wallpaper behind the calling window, once it has been painted.
@@ -119,6 +120,12 @@ pub fn close_flyout(app: AppHandle) {
 #[tauri::command]
 pub fn flyout_panel() -> Panel {
     flyout::panel()
+}
+
+/// Opens a Windows page for what Pane does not do itself.
+#[tauri::command]
+pub fn open_system_page(page: SystemPage) {
+    page.open();
 }
 
 /// The connection the menu bar shows. `None` if nothing is connected, or if it cannot be

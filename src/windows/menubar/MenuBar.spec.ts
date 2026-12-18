@@ -13,7 +13,9 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 
 function mountBar() {
   return mount(MenuBar, {
-    global: { stubs: { MenuClock: true, NowPlayingWidget: true, VolumeWidget: true } },
+    global: {
+      stubs: { MenuClock: true, NetworkWidget: true, NowPlayingWidget: true, VolumeWidget: true },
+    },
   })
 }
 
@@ -29,12 +31,15 @@ describe('MenuBar', () => {
     expect(wrapper.text()).toContain('Pane')
   })
 
-  it('shows what is playing, the volume and the clock, in that order', () => {
+  it('shows what is playing, the network, the volume and the clock, in that order', () => {
     const wrapper = mountBar()
-    const widgets = wrapper.findAll('now-playing-widget-stub, volume-widget-stub, menu-clock-stub')
+    const widgets = wrapper.findAll(
+      'now-playing-widget-stub, network-widget-stub, volume-widget-stub, menu-clock-stub',
+    )
 
     expect(widgets.map((widget) => widget.element.tagName.toLowerCase())).toEqual([
       'now-playing-widget-stub',
+      'network-widget-stub',
       'volume-widget-stub',
       'menu-clock-stub',
     ])

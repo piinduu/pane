@@ -215,17 +215,8 @@ impl AppsWatch {
     }
 }
 
-/// Runs `work` for a click on the dock on a thread of its own with COM, so a slow start, an
-/// error dialog from the shell or a window that stopped responding holds nothing up.
 fn spawn_for_click(name: &str, id: &str, work: impl FnOnce() + Send + 'static) {
-    let spawned =
-        thread::Builder::new()
-            .name(name.into())
-            .spawn(move || match Com::init_single_threaded() {
-                Ok(_com) => work(),
-                Err(error) => eprintln!("the shell cannot be used: {error}"),
-            });
-    if let Err(error) = spawned {
+    if let Err(error) = shell::spawn(name, work) {
         eprintln!("the click on {id} was lost: {error}");
     }
 }
