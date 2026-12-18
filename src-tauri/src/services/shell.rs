@@ -3,7 +3,9 @@
 //! Everything here needs COM initialised single-threaded on the calling thread.
 
 use std::ffi::c_void;
+use std::io;
 use std::path::Path;
+use std::thread;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -19,14 +21,15 @@ use windows::Win32::Storage::EnhancedStorage::{
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::UI::Shell::{
-    IShellItem, IShellItem2, IShellItemImageFactory, SEE_MASK_IDLIST, SEE_MASK_NOASYNC,
-    SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetIDListFromObject, SIGDN_FILESYSPATH,
-    SIGDN_NORMALDISPLAY, SIIGBF, SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY, ShellExecuteExW,
+    IShellItem, IShellItem2, IShellItemImageFactory, SEE_MASK_FLAG_NO_UI, SEE_MASK_IDLIST,
+    SEE_MASK_NOASYNC, SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetIDListFromObject,
+    SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY, SIIGBF, SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY,
+    ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{Error, HSTRING, Interface, Result};
+use windows::core::{Error, HSTRING, Interface, PCWSTR, Result};
 
-use super::com::CoString;
+use super::com::{CoString, Com};
 use super::imaging;
 
 /// An app found by the shell, ready to give its name and icon or to be launched.
@@ -98,6 +101,33 @@ impl App {
         unsafe { CoTaskMemFree(Some(list as *const c_void)) };
         result
     }
+}
+
+/// Runs `work` on a short thread of its own with COM set up for the shell, so a slow start, an
+/// error dialog from the shell or a window that stopped responding holds nothing up.
+pub fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    thread::Builder::new()
+        .name(name.into())
+        .spawn(move || match Com::init_single_threaded() {
+            Ok(_com) => work(),
+            Err(error) => eprintln!("the shell cannot be used: {error}"),
+        })
+        .map(drop)
+}
+
+/// Opens a URI with what Windows registers for its scheme, such as Settings for `ms-settings:`.
+/// Waits until the shell has handed it over, so the calling thread may end right after. Shows
+/// no dialog of its own if nothing opens the scheme.
+pub fn open_uri(uri: &str) -> Result<()> {
+    let uri = HSTRING::from(uri);
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpFile: PCWSTR(uri.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe { ShellExecuteExW(&mut info) }
 }
 
 /// The file at `path` as a PNG data URL that fits in `side` pixels: a picture as itself, and a

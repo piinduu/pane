@@ -36,6 +36,7 @@ const KEEP_CLOSED: Duration = Duration::from_secs(20);
 #[ts(export)]
 pub enum Panel {
     Media,
+    Network,
     Volume,
 }
 
@@ -44,6 +45,7 @@ impl Panel {
     fn size(self) -> (f64, f64) {
         match self {
             Self::Media => (320.0, 188.0),
+            Self::Network => (300.0, 108.0),
             Self::Volume => (300.0, 92.0),
         }
     }
@@ -287,6 +289,7 @@ mod tests {
     #[test]
     fn the_window_leaves_room_around_the_panel_for_its_shadow() {
         assert_eq!(Panel::Media.window_size(), (320.0 + 32.0, 188.0 + 28.0));
+        assert_eq!(Panel::Network.window_size(), (300.0 + 32.0, 108.0 + 28.0));
         assert_eq!(Panel::Volume.window_size(), (300.0 + 32.0, 92.0 + 28.0));
     }
 
