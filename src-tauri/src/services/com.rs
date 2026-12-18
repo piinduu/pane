@@ -1,6 +1,9 @@
+use windows::Win32::Foundation::PROPERTYKEY;
+use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
+use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::core::{PCWSTR, PWSTR, Result};
 
 /// Keeps COM initialised on the current thread while it lives.
@@ -53,4 +56,12 @@ impl Drop for CoString {
     fn drop(&mut self) {
         unsafe { CoTaskMemFree(Some(self.0.0 as *const _)) };
     }
+}
+
+/// A text property from a property store, or `None` if it is missing or empty.
+pub fn string_property(store: &IPropertyStore, key: &PROPERTYKEY) -> Option<String> {
+    let mut value = unsafe { store.GetValue(key) }.ok()?;
+    let text = unsafe { PropVariantToStringAlloc(&value) };
+    let _ = unsafe { PropVariantClear(&mut value) };
+    CoString(text.ok()?).non_empty()
 }
