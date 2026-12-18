@@ -2328,6 +2328,7 @@ dependencies = [
  "toml",
  "ts-rs",
  "windows",
+ "windows-core",
  "windows-future",
 ]
 

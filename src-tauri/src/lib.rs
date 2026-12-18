@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use desktop::dock;
 use desktop::flyout::{self, Panel};
 use services::apps::AppsWatch;
+use services::audio::AudioWatch;
 use services::config;
 use services::media::MediaWatch;
 use services::system::GlassWatch;
@@ -14,6 +15,7 @@ use services::system::GlassWatch;
 const DOCK_APPS_EVENT: &str = "dock-apps-changed";
 const GLASS_EVENT: &str = "glass-changed";
 const MEDIA_EVENT: &str = "media-changed";
+const VOLUME_EVENT: &str = "volume-changed";
 
 pub fn run() {
     let mut context = tauri::generate_context!();
@@ -40,7 +42,10 @@ pub fn run() {
             commands::now_playing,
             commands::set_dock_overhang,
             commands::set_dock_size,
-            commands::toggle_flyout
+            commands::set_muted,
+            commands::set_volume,
+            commands::toggle_flyout,
+            commands::volume
         ])
         .on_window_event(|window, event| match event {
             // The flyout takes focus, so Alt+F4 reaches it, and that only means closing it.
@@ -67,6 +72,7 @@ pub fn run() {
             // renderer process (~30 MB, measured in release).
             watch_glass(app.handle());
             watch_media(app.handle());
+            watch_audio(app.handle());
             watch_apps(app.handle());
             Ok(())
         })
@@ -108,6 +114,20 @@ fn watch_media(app: &AppHandle) {
             app.manage(watch);
         }
         Err(error) => eprintln!("media sessions cannot be followed: {error}"),
+    }
+}
+
+fn watch_audio(app: &AppHandle) {
+    let emitter = app.clone();
+    match AudioWatch::start(move |volume| {
+        if let Err(error) = emitter.emit(VOLUME_EVENT, volume) {
+            eprintln!("the volume could not be sent: {error}");
+        }
+    }) {
+        Ok(watch) => {
+            app.manage(watch);
+        }
+        Err(error) => eprintln!("the volume cannot be followed: {error}"),
     }
 }
 
