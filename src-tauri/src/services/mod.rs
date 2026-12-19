@@ -1,4 +1,5 @@
 pub mod app_windows;
+pub mod appearance;
 pub mod apps;
 pub mod artwork;
 pub mod audio;
