@@ -23,6 +23,15 @@ pub fn press_with_windows_key(key: VIRTUAL_KEY) {
     }
 }
 
+/// Presses `key` alone, as if the user had. Whether Windows took it.
+pub fn press(key: VIRTUAL_KEY) -> bool {
+    let inputs = [
+        keyboard(key, KEYBD_EVENT_FLAGS(0)),
+        keyboard(key, KEYEVENTF_KEYUP),
+    ];
+    send(&inputs) == inputs.len()
+}
+
 fn send(inputs: &[INPUT]) -> usize {
     unsafe { SendInput(inputs, size_of::<INPUT>() as i32) as usize }
 }

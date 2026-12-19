@@ -1,11 +1,21 @@
 //! Windows' own pages for what Pane does not do itself, such as choosing a Wi-Fi network.
 
+use std::thread;
+use std::time::{Duration, Instant};
+
 use serde::Deserialize;
 use ts_rs::TS;
-use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_A, VK_N};
-use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_A, VK_ESCAPE, VK_N};
+use windows::Win32::UI::WindowsAndMessaging::{
+    ASFW_ANY, AllowSetForegroundWindow, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW,
+    WS_EX_TOPMOST,
+};
 
+use super::window::class_name;
 use super::{keys, shell};
+
+/// How long a system page may take to close and give the focus back.
+const CLOSE_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// A closed list, so that a page cannot open any URI.
 #[derive(Clone, Copy, Debug, Deserialize, TS)]
@@ -25,7 +35,7 @@ pub enum SystemPage {
 #[derive(Debug, PartialEq, Eq)]
 enum Opener {
     Uri(&'static str),
-    /// Windows + this key, as the taskbar opens its panels. The panel gets the focus, and it
+    /// Windows + this key, as the taskbar opens these pages. The page gets the focus, and it
     /// closes on a click outside or on the same keys again.
     WindowsKey(VIRTUAL_KEY),
 }
@@ -52,6 +62,34 @@ impl SystemPage {
             Opener::WindowsKey(key) => keys::press_with_windows_key(key),
         }
     }
+}
+
+/// Closes the system page that has the focus, if it is one of the shell's own: notifications,
+/// quick settings, Start or Search. A panel of Pane opening beside it could not take the focus
+/// otherwise, and then neither of them would close on a click outside. Returns once the focus
+/// has moved on, or after a short while.
+pub fn close_focused_system_page() {
+    let focused = unsafe { GetForegroundWindow() };
+    let ex_style = unsafe { GetWindowLongPtrW(focused, GWL_EXSTYLE) } as u32;
+    if focused.is_invalid() || !is_shell_page(&class_name(focused), ex_style) {
+        return;
+    }
+    // Escape reaches the page, which has the focus, and every one of them closes with it.
+    if !keys::press(VK_ESCAPE) {
+        eprintln!("the system page in front could not be closed");
+        return;
+    }
+    let deadline = Instant::now() + CLOSE_TIMEOUT;
+    while unsafe { GetForegroundWindow() } == focused && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Quick settings run in their own window class; notifications, Start and Search are topmost
+/// CoreWindows, unlike the CoreWindow of a regular Store app.
+fn is_shell_page(class: &str, ex_style: u32) -> bool {
+    class == "ControlCenterWindow"
+        || (class == "Windows.UI.Core.CoreWindow" && ex_style & WS_EX_TOPMOST.0 != 0)
 }
 
 fn open_uri(uri: &'static str) {
@@ -87,7 +125,18 @@ mod tests {
     }
 
     #[test]
-    fn windows_panels_open_with_their_windows_key() {
+    fn pages_of_the_shell_are_told_apart_from_apps() {
+        assert!(is_shell_page("ControlCenterWindow", 0));
+        assert!(is_shell_page("Windows.UI.Core.CoreWindow", WS_EX_TOPMOST.0));
+        assert!(!is_shell_page("Windows.UI.Core.CoreWindow", 0));
+        assert!(!is_shell_page(
+            "CASCADIA_HOSTING_WINDOW_CLASS",
+            WS_EX_TOPMOST.0
+        ));
+    }
+
+    #[test]
+    fn shell_pages_open_with_their_windows_key() {
         assert_eq!(SystemPage::QuickSettings.opener(), Opener::WindowsKey(VK_A));
         assert_eq!(SystemPage::Notifications.opener(), Opener::WindowsKey(VK_N));
     }
