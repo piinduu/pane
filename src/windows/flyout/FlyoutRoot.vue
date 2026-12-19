@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, type Component } from 'vue'
 import type { Panel } from '@/bindings/Panel'
 import { useRustValue } from '@/composables/useRustValue'
+import ControlCenterFlyout from './ControlCenterFlyout.vue'
 import { closeFlyout } from './control'
 import MediaFlyout from './MediaFlyout.vue'
 import NetworkFlyout from './NetworkFlyout.vue'
@@ -12,6 +13,7 @@ const PANELS: Record<Panel, Component> = {
   media: MediaFlyout,
   network: NetworkFlyout,
   volume: VolumeFlyout,
+  controlCenter: ControlCenterFlyout,
 }
 
 const panel = useRustValue<Panel | null>('flyout-panel-changed', 'flyout_panel', null)

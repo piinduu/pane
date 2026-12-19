@@ -19,7 +19,7 @@ function mountBar() {
         MenuClock: true,
         NetworkWidget: true,
         NowPlayingWidget: true,
-        QuickSettingsWidget: true,
+        ControlCenterWidget: true,
         VolumeWidget: true,
       },
     },
@@ -38,7 +38,7 @@ describe('MenuBar', () => {
     expect(wrapper.text()).toContain('Pane')
   })
 
-  it('shows what is playing, the system icons, quick settings and the clock, in that order', () => {
+  it('shows what is playing, the system icons, the control center and the clock, in that order', () => {
     const wrapper = mountBar()
     const widgets = wrapper.findAll('.menubar__status > *')
 
@@ -47,7 +47,7 @@ describe('MenuBar', () => {
       'network-widget-stub',
       'volume-widget-stub',
       'battery-widget-stub',
-      'quick-settings-widget-stub',
+      'control-center-widget-stub',
       'menu-clock-stub',
     ])
   })

@@ -13,7 +13,15 @@ vi.mock('@/composables/useNetwork', async (original) => ({
 vi.mock('@/composables/systemPage', () => ({
   openSystemPage: (page: string) => calls.push(`open ${page}`),
 }))
-vi.mock('./control', () => ({ closeFlyout: () => calls.push('close') }))
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (command: string) => {
+    calls.push(command)
+    return Promise.resolve()
+  },
+}))
+vi.mock('./useWallpaperGlass', () => ({
+  useWallpaperGlass: () => ({ classes: ref(['flyout-panel--glass']), style: ref({}) }),
+}))
 
 describe('NetworkFlyout', () => {
   let wrapper: VueWrapper
@@ -53,6 +61,11 @@ describe('NetworkFlyout', () => {
     await networks?.trigger('click')
     await settings?.trigger('click')
 
-    expect(calls).toEqual(['open availableNetworks', 'close', 'open networkSettings', 'close'])
+    expect(calls).toEqual([
+      'open availableNetworks',
+      'close_flyout',
+      'open networkSettings',
+      'close_flyout',
+    ])
   })
 })

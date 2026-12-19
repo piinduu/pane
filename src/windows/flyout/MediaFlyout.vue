@@ -65,8 +65,8 @@ onUnmounted(() => clearTimeout(seekTimer))
 <template>
   <section
     v-if="media"
-    class="flyout"
-    :class="glass ? ['flyout--glass', `flyout--${glass.backdrop.tone}`] : []"
+    class="flyout flyout-panel"
+    :class="glass ? ['flyout-panel--glass', `flyout-panel--${glass.backdrop.tone}`] : []"
     :style="style"
     aria-label="Now playing"
   >
@@ -148,57 +148,16 @@ onUnmounted(() => clearTimeout(seekTimer))
 </template>
 
 <style scoped>
-/* The window is larger than the panel: the margins hold its shadow (`--flyout-inset`). */
+/* Its glass is the cover. */
 .flyout {
   --accent: currentColor;
   --track: color-mix(in srgb, currentColor 22%, transparent);
 
-  position: fixed;
-  inset: var(--flyout-inset);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   padding: 16px;
   overflow: hidden;
-  border-radius: var(--flyout-radius);
-  background: var(--glass-solid);
-  box-shadow: var(--flyout-shadow);
-}
-
-/* The cover blurred by Rust, stretched over the panel, with a tint on top for the text. */
-.flyout--glass {
-  isolation: isolate;
-  background: none;
-  box-shadow: var(--flyout-shadow), var(--flyout-highlight);
-}
-
-.flyout--glass::before,
-.flyout--glass::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-}
-
-.flyout--glass::before {
-  background: var(--backdrop) center / cover no-repeat;
-  filter: saturate(var(--glass-saturation));
-}
-
-.flyout--light {
-  color: var(--glass-light-text);
-}
-
-.flyout--light::after {
-  background: var(--flyout-light-tint);
-}
-
-.flyout--dark {
-  color: var(--glass-dark-text);
-}
-
-.flyout--dark::after {
-  background: var(--flyout-dark-tint);
 }
 
 .flyout__track {

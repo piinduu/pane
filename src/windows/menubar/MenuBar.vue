@@ -7,7 +7,7 @@ import BatteryWidget from './BatteryWidget.vue'
 import MenuClock from './MenuClock.vue'
 import NetworkWidget from './NetworkWidget.vue'
 import NowPlayingWidget from './NowPlayingWidget.vue'
-import QuickSettingsWidget from './QuickSettingsWidget.vue'
+import ControlCenterWidget from './ControlCenterWidget.vue'
 import VolumeWidget from './VolumeWidget.vue'
 
 const backdrop = useBackdrop()
@@ -30,7 +30,7 @@ const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.u
       <NetworkWidget />
       <VolumeWidget />
       <BatteryWidget />
-      <QuickSettingsWidget />
+      <ControlCenterWidget />
       <MenuClock />
     </div>
   </header>
