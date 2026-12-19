@@ -5,6 +5,7 @@ use crate::desktop::{Backdrops, dock, flyout};
 use crate::services::apps::{AppsWatch, DockApp};
 use crate::services::audio::{AudioWatch, Volume};
 use crate::services::backdrop::BackdropImage;
+use crate::services::battery::{Battery, BatteryWatch};
 use crate::services::media::{MediaAction, MediaWatch, NowPlaying};
 use crate::services::network::{Network, NetworkWatch};
 use crate::services::pages::SystemPage;
@@ -154,4 +155,10 @@ pub fn set_muted(app: AppHandle, muted: bool) {
     if let Some(audio) = app.try_state::<AudioWatch>() {
         audio.set_muted(muted);
     }
+}
+
+/// The battery the menu bar shows. `None` if there is none, or if it cannot be followed.
+#[tauri::command]
+pub fn battery(app: AppHandle) -> Option<Battery> {
+    app.try_state::<BatteryWatch>()?.current()
 }
