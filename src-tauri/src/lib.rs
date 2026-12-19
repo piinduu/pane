@@ -55,10 +55,16 @@ pub fn run() {
             commands::volume
         ])
         .on_window_event(|window, event| match event {
-            // The flyout takes focus, so Alt+F4 reaches it, and that only means closing it.
+            // The flyout takes focus, so Alt+F4 reaches it, and that only means closing it. Hidden,
+            // it gets no keys: a close request then comes from outside (taskkill picks one of
+            // Pane's windows), and quits the whole app as for the other windows.
             WindowEvent::CloseRequested { api, .. } if window.label() == flyout::LABEL => {
                 api.prevent_close();
-                flyout::close(window.app_handle());
+                if window.is_visible().unwrap_or(false) {
+                    flyout::close(window.app_handle());
+                } else {
+                    window.app_handle().exit(0);
+                }
             }
             // Pane's other windows are never closed one by one: a close request on any of them
             // (taskkill, WM_CLOSE) quits the whole app so it goes through RunEvent::Exit and its
@@ -69,7 +75,7 @@ pub fn run() {
             }
             // Like the flyouts of Windows, it closes when the user clicks anywhere else.
             WindowEvent::Focused(false) if window.label() == flyout::LABEL => {
-                flyout::close(window.app_handle());
+                flyout::lost_focus(window.app_handle());
             }
             _ => {}
         })

@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{
@@ -12,6 +12,9 @@ use tauri::{
     WebviewWindowBuilder,
 };
 use ts_rs::TS;
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+use crate::services::window;
 
 pub const LABEL: &str = "flyout";
 const PANEL_EVENT: &str = "flyout-panel-changed";
@@ -29,6 +32,8 @@ const EDGE: f64 = 8.0;
 /// A WebView costs ~30 MB even while hidden (measured in release), so the flyout only exists
 /// while it is used. It is kept this long after closing, so that opening it again is instant.
 const KEEP_CLOSED: Duration = Duration::from_secs(20);
+/// A press on a widget takes the focus from the flyout, and its click comes this soon after.
+const CLICK_AFTER_PRESS: Duration = Duration::from_millis(500);
 
 /// What the flyout shows: each widget of the menu bar has its own panel in the one window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -72,6 +77,9 @@ static OPENED_FROM: Mutex<Option<String>> = Mutex::new(None);
 /// that runs on the main thread. Never held while taking `OPENED_FROM`.
 static SHOWN: Mutex<Panel> = Mutex::new(Panel::Media);
 
+/// When the flyout last closed because another window of Pane took the focus.
+static CLOSED_FOR_PANE: Mutex<Option<Instant>> = Mutex::new(None);
+
 /// Opens `panel` under `bar`, centred on the widget that spans `left`..`right` (logical pixels
 /// from the bar's left edge). If that panel is already open under that bar, closes it instead;
 /// if another one is open, shows `panel` in its place. Creating the window waits for the event
@@ -90,8 +98,12 @@ pub fn toggle(
         Some(flyout) => flyout.is_visible()?,
         None => false,
     };
+    // The press of this same click may have closed the flyout already.
+    let just_closed = closed_for_pane()
+        .take()
+        .is_some_and(|closed| closed.elapsed() < CLICK_AFTER_PRESS);
     if closes(
-        visible,
+        visible || just_closed,
         opened_from.as_deref(),
         self::panel(),
         bar.label(),
@@ -163,6 +175,15 @@ pub fn close(app: &AppHandle) {
     destroy_later(app);
 }
 
+/// Closes the flyout. When a bar or the dock took the focus, the press may be the start of a
+/// click on the widget of the same panel, which must leave it closed rather than open it again.
+pub fn lost_focus(app: &AppHandle) {
+    let focused = unsafe { GetForegroundWindow() };
+    let to_pane = window::process_of(focused) == std::process::id();
+    *closed_for_pane() = to_pane.then(Instant::now);
+    close(app);
+}
+
 /// Whether a click on the widget of `panel` in `bar` closes the flyout rather than opening it.
 fn closes(visible: bool, opened_from: Option<&str>, shown: Panel, bar: &str, panel: Panel) -> bool {
     visible && opened_from == Some(bar) && shown == panel
@@ -170,6 +191,12 @@ fn closes(visible: bool, opened_from: Option<&str>, shown: Panel, bar: &str, pan
 
 fn opened_from() -> MutexGuard<'static, Option<String>> {
     OPENED_FROM.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn closed_for_pane() -> MutexGuard<'static, Option<Instant>> {
+    CLOSED_FOR_PANE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 fn shown_panel() -> MutexGuard<'static, Panel> {
