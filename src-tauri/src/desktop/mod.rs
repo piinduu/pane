@@ -4,6 +4,7 @@ mod display;
 pub mod dock;
 pub mod flyout;
 mod fullscreen;
+pub mod hidden_icons;
 mod menubar;
 mod monitor;
 mod taskbar;

@@ -23,7 +23,7 @@ pub fn rect_of(monitor: &Monitor) -> RECT {
     rect_from(*monitor.position(), *monitor.size())
 }
 
-fn rect_from(position: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> RECT {
+pub fn rect_from(position: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> RECT {
     RECT {
         left: position.x,
         top: position.y,

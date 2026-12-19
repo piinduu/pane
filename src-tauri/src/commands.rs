@@ -1,7 +1,7 @@
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::desktop::flyout::Panel;
-use crate::desktop::{Backdrops, dock, flyout};
+use crate::desktop::{Backdrops, dock, flyout, hidden_icons};
 use crate::services::appearance::{self, Appearance, AppearanceWatch};
 use crate::services::apps::{AppsWatch, DockApp};
 use crate::services::audio::{AudioWatch, Volume};
@@ -119,10 +119,29 @@ pub fn close_flyout(app: AppHandle) {
     flyout::close(&app);
 }
 
+/// Closes the flyout and the taskbar's hidden icons, on any press on the menu bar or the dock.
+#[tauri::command]
+pub fn close_flyout_and_hidden_icons(app: AppHandle) {
+    hidden_icons::close_with_flyout(&app);
+}
+
 /// The panel the flyout shows.
 #[tauri::command]
 pub fn flyout_panel() -> Panel {
     flyout::panel()
+}
+
+/// Opens the taskbar's hidden icons under the calling bar, centred on the button at `left`..`right`
+/// (CSS pixels), or closes them. Async because it waits for the taskbar, which the main thread
+/// must never do.
+#[tauri::command]
+pub async fn toggle_hidden_icons(
+    app: AppHandle,
+    window: WebviewWindow,
+    left: f64,
+    right: f64,
+) -> Result<(), String> {
+    hidden_icons::toggle(&app, &window, left, right)
 }
 
 /// Opens a Windows page for what Pane does not do itself.
