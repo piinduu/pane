@@ -1,0 +1,48 @@
+/* A panel of the flyout. The window is larger than the panel: the margins hold its shadow
+   (`--flyout-inset`). Solid unless it has a picture: unlike the bar, the panel can have windows
+   behind it, which only DWM could blur. */
+.flyout-panel {
+  position: fixed;
+  inset: var(--flyout-inset);
+  border-radius: var(--flyout-radius);
+  background: var(--glass-solid);
+  box-shadow: var(--flyout-shadow);
+}
+
+/* A picture that Rust blurred (`--backdrop`), stretched over the panel, with a tint on top for
+   the text. */
+.flyout-panel--glass {
+  isolation: isolate;
+  background: none;
+  box-shadow: var(--flyout-shadow), var(--flyout-highlight);
+}
+
+.flyout-panel--glass::before,
+.flyout-panel--glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+}
+
+.flyout-panel--glass::before {
+  background: var(--backdrop) center / cover no-repeat;
+  filter: saturate(var(--glass-saturation));
+}
+
+.flyout-panel--light {
+  color: var(--glass-light-text);
+}
+
+.flyout-panel--light::after {
+  background: var(--flyout-light-tint);
+}
+
+.flyout-panel--dark {
+  color: var(--glass-dark-text);
+}
+
+.flyout-panel--dark::after {
+  background: var(--flyout-dark-tint);
+}

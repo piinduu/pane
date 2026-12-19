@@ -1,27 +1,26 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { SystemPage } from '@/bindings/SystemPage'
 import NetworkIcon from '@/components/NetworkIcon.vue'
 import { networkText, useNetwork } from '@/composables/useNetwork'
-import { openSystemPage } from '@/composables/systemPage'
-import { closeFlyout } from './control'
+import { openFromFlyout } from './control'
+import { useWallpaperGlass } from './useWallpaperGlass'
 
 const network = useNetwork()
+const glass = useWallpaperGlass()
 const text = computed(() => networkText(network.value))
 const status = computed(() => {
   const signal = text.value.signal === null ? null : `${text.value.signal}/5 bars`
   return [text.value.kind, text.value.reach, signal].filter((part) => part !== null).join(' · ')
 })
-
-function open(page: SystemPage) {
-  // In this order: the page may only come to the front while the flyout has the focus.
-  openSystemPage(page)
-  closeFlyout()
-}
 </script>
 
 <template>
-  <section class="network-flyout" aria-label="Network">
+  <section
+    class="network-flyout flyout-panel"
+    :class="glass.classes.value"
+    :style="glass.style.value"
+    aria-label="Network"
+  >
     <div class="network-flyout__connection">
       <span class="network-flyout__icon">
         <NetworkIcon :network="network" />
@@ -33,10 +32,10 @@ function open(page: SystemPage) {
     </div>
     <!-- Choosing a network and typing its password is left to Windows. -->
     <div class="network-flyout__actions">
-      <button class="network-flyout__button" @click="open('availableNetworks')">
+      <button class="network-flyout__button" @click="openFromFlyout('availableNetworks')">
         Wi-Fi networks
       </button>
-      <button class="network-flyout__button" @click="open('networkSettings')">
+      <button class="network-flyout__button" @click="openFromFlyout('networkSettings')">
         Network settings
       </button>
     </div>
@@ -44,19 +43,12 @@ function open(page: SystemPage) {
 </template>
 
 <style scoped>
-/* Solid: unlike the bar, the panel can have windows behind it, which only DWM could blur. The
-   window is larger than the panel; the margins hold its shadow (`--flyout-inset`). */
 .network-flyout {
-  position: fixed;
-  inset: var(--flyout-inset);
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 12px;
   padding: 14px 16px;
-  border-radius: var(--flyout-radius);
-  background: var(--glass-solid);
-  box-shadow: var(--flyout-shadow);
 }
 
 .network-flyout__connection {
@@ -95,8 +87,8 @@ function open(page: SystemPage) {
 }
 
 .network-flyout__status {
-  color: var(--text-secondary);
   font-size: 12px;
+  opacity: var(--text-secondary-opacity);
 }
 
 .network-flyout__actions {

@@ -69,7 +69,7 @@ describe('MediaFlyout', () => {
   it('draws the blurred cover with its accent', () => {
     const panel = mount(MediaFlyout).get('section')
 
-    expect(panel.classes()).toContain('flyout--dark')
+    expect(panel.classes()).toContain('flyout-panel--dark')
     expect(panel.attributes('style')).toContain('url(data:image/bmp;base64,BBBB)')
     expect(panel.attributes('style')).toContain('--accent: rgb(255 80 80)')
   })
@@ -78,7 +78,7 @@ describe('MediaFlyout', () => {
     glassAllowed.value = false
     const panel = mount(MediaFlyout).get('section')
 
-    expect(panel.classes()).not.toContain('flyout--glass')
+    expect(panel.classes()).not.toContain('flyout-panel--glass')
   })
 
   it('sends the transport buttons', async () => {

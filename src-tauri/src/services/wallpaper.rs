@@ -1,7 +1,7 @@
 //! The desktop wallpaper of every monitor, as Windows lays it out.
 
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -56,7 +56,7 @@ pub struct Desktop {
 pub struct Monitor {
     pub rect: RECT,
     /// Shared between monitors that show the same file, which is decoded once.
-    pub picture: Option<Rc<Picture>>,
+    pub picture: Option<Arc<Picture>>,
 }
 
 impl Desktop {
@@ -92,7 +92,7 @@ pub fn read() -> Result<Desktop> {
     let placement = placement(unsafe { wallpaper.GetPosition() }?);
     let background = rgb(unsafe { wallpaper.GetBackgroundColor() }?);
 
-    let mut decoded: HashMap<String, Option<Rc<Picture>>> = HashMap::new();
+    let mut decoded: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
     let mut monitors = Vec::new();
     for index in 0..unsafe { wallpaper.GetMonitorDevicePathCount() }? {
         let id = CoString(unsafe { wallpaper.GetMonitorDevicePathAt(index) }?);
@@ -118,7 +118,7 @@ pub fn read() -> Result<Desktop> {
             decoded
                 .entry(path)
                 .or_insert_with_key(|path| match decode(&factory, path) {
-                    Ok(picture) => Some(Rc::new(picture)),
+                    Ok(picture) => Some(Arc::new(picture)),
                     Err(error) => {
                         eprintln!("wallpaper {path} could not be read: {error}");
                         None

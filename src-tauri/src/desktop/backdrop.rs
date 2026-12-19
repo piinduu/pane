@@ -1,46 +1,61 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use windows::Win32::Foundation::RECT;
 
-use super::{appbar, dock, menubar, monitor};
+use super::{appbar, dock, flyout, menubar, monitor};
 use crate::services::backdrop::{self, BackdropImage, Layout};
 use crate::services::com::Com;
-use crate::services::wallpaper;
+use crate::services::wallpaper::{self, Desktop};
 
 const EVENT: &str = "backdrop-changed";
 
-/// Latest backdrop of each bar, for a page that loads after it was sent.
+/// Latest backdrop of each surface, for a page that loads after it was sent.
 #[derive(Default)]
 pub struct Backdrops(Mutex<Stored>);
 
 #[derive(Default)]
 struct Stored {
-    images: HashMap<String, BackdropImage>,
-    /// The newest paint started for each bar. Only that one may store its strip: an older one
+    images: HashMap<String, Kept>,
+    /// The newest paint started for each surface. Only that one may store its image: an older one
     /// was for a size or a wallpaper that is gone.
     newest: HashMap<String, u64>,
+    /// The wallpaper of the newest paint, with that paint's number, so that the flyout's panel can
+    /// be painted at once wherever it opens. Reading the wallpaper is what takes long.
+    wallpaper: Option<(u64, Arc<Desktop>)>,
+}
+
+struct Kept {
+    rect: RECT,
+    /// The paint that read the wallpaper it shows.
+    wallpaper: u64,
+    image: BackdropImage,
 }
 
 impl Backdrops {
     pub fn get(&self, label: &str) -> Option<BackdropImage> {
-        self.0.lock().ok()?.images.get(label).cloned()
+        self.lock().images.get(label).map(|kept| kept.image.clone())
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Stored> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-/// Drops the backdrops of bars that no longer exist. A bar created again with the same label
-/// may sit on a monitor with another size, and must not start with the old strip.
+/// Drops the backdrops of surfaces that no longer exist. One created again with the same label
+/// may sit on a monitor with another size, and must not start with the old image.
 pub fn forget(app: &AppHandle, labels: &[String]) {
-    if let Ok(mut stored) = app.state::<Backdrops>().0.lock() {
-        // A paint still running for the old bars finds no entry and stores nothing.
-        stored.images.retain(|label, _| !labels.contains(label));
-        stored.newest.retain(|label, _| !labels.contains(label));
-    }
+    let backdrops = app.state::<Backdrops>();
+    let mut stored = backdrops.lock();
+    // A paint still running for the old surfaces finds no entry and stores nothing.
+    stored.images.retain(|label, _| !labels.contains(label));
+    stored.newest.retain(|label, _| !labels.contains(label));
 }
 
-struct Bar {
+/// A window, or the panel inside the flyout's window, and the wallpaper it covers.
+struct Surface {
     label: String,
     rect: RECT,
     monitor: RECT,
@@ -49,36 +64,71 @@ struct Bar {
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// Paints every bar's backdrop again.
+/// Reads the wallpaper again and paints every bar's backdrop, and the flyout's if its panel
+/// shows the wallpaper.
 pub fn refresh(app: &AppHandle) {
     let dock = app
         .get_webview_window(dock::LABEL)
         .map(|window| (dock::LABEL.to_owned(), window));
-    repaint(app, menubar::all(app).chain(dock));
+    let surfaces = menubar::all(app)
+        .chain(dock)
+        .filter_map(|(label, window)| bar(label, &window))
+        .chain(flyout_panel(app))
+        .collect();
+    repaint(app, surfaces);
 }
 
 /// Paints only the dock's backdrop again, for a change that moves nothing else.
 pub fn refresh_dock(app: &AppHandle) {
     let dock = app
         .get_webview_window(dock::LABEL)
-        .map(|window| (dock::LABEL.to_owned(), window));
-    repaint(app, dock);
+        .and_then(|window| bar(dock::LABEL.to_owned(), &window));
+    repaint(app, dock.into_iter().collect());
+}
+
+/// Paints the backdrop of the flyout's panel where it is now, unless it already has that one. It
+/// can have windows behind it, so this is not glass, but it takes the tone of the wallpaper as
+/// the bar above it does. With the wallpaper already read, it is painted before this returns.
+pub fn refresh_flyout(app: &AppHandle) {
+    let Some(panel) = flyout_panel(app) else {
+        return;
+    };
+    let backdrops = app.state::<Backdrops>();
+    let mut stored = backdrops.lock();
+    let current = stored.wallpaper.as_ref().map(|(paint, _)| *paint);
+    let kept = stored.images.get(&panel.label);
+    if kept.is_some_and(|kept| kept.rect == panel.rect && Some(kept.wallpaper) == current) {
+        return;
+    }
+    // A paint that reads the wallpaper again may be on its way, and has the newer one.
+    let newest = stored.newest.get(&panel.label).copied().unwrap_or(0);
+    let Some((paint, desktop)) = stored
+        .wallpaper
+        .clone()
+        .filter(|(paint, _)| newest <= *paint)
+    else {
+        drop(stored);
+        repaint(app, vec![panel]);
+        return;
+    };
+    stored.newest.insert(panel.label.clone(), paint);
+    drop(stored);
+    let painted = render(std::slice::from_ref(&panel), &desktop);
+    publish(app, paint, painted);
 }
 
 /// Decoding a large wallpaper takes long enough to stall the windows, so it runs on its own
-/// thread, and a newer paint of a bar discards the result of an older one.
-fn repaint(app: &AppHandle, windows: impl IntoIterator<Item = (String, WebviewWindow)>) {
-    let bars: Vec<Bar> = windows
-        .into_iter()
-        .filter_map(|(label, window)| bar(label, &window))
-        .collect();
-    if bars.is_empty() {
+/// thread, and a newer paint of a surface discards the result of an older one.
+fn repaint(app: &AppHandle, surfaces: Vec<Surface>) {
+    if surfaces.is_empty() {
         return;
     }
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    if let Ok(mut stored) = app.state::<Backdrops>().0.lock() {
-        for bar in &bars {
-            stored.newest.insert(bar.label.clone(), generation);
+    {
+        let backdrops = app.state::<Backdrops>();
+        let mut stored = backdrops.lock();
+        for surface in &surfaces {
+            stored.newest.insert(surface.label.clone(), generation);
         }
     }
 
@@ -86,12 +136,25 @@ fn repaint(app: &AppHandle, windows: impl IntoIterator<Item = (String, WebviewWi
     let spawned = std::thread::Builder::new()
         .name("backdrop".into())
         .spawn(move || {
-            let painted = paint(&bars).unwrap_or_else(|error| {
-                // A strip painted for the old size or position would no longer line up with
-                // the desktop, so the bars go solid until the next paint works.
-                eprintln!("the wallpaper could not be read: {error}");
-                bars.iter().map(|bar| (bar.label.clone(), None)).collect()
-            });
+            let painted = match read() {
+                Ok(desktop) => {
+                    keep_wallpaper(&app, generation, &desktop);
+                    render(&surfaces, &desktop)
+                }
+                Err(error) => {
+                    // An image painted for the old size or position would no longer line up
+                    // with the desktop, so the surfaces go solid until the next paint works.
+                    eprintln!("the wallpaper could not be read: {error}");
+                    surfaces
+                        .iter()
+                        .map(|surface| Painted {
+                            label: surface.label.clone(),
+                            rect: surface.rect,
+                            image: None,
+                        })
+                        .collect()
+                }
+            };
             publish(&app, generation, painted);
         });
     if let Err(error) = spawned {
@@ -99,7 +162,33 @@ fn repaint(app: &AppHandle, windows: impl IntoIterator<Item = (String, WebviewWi
     }
 }
 
-fn bar(label: String, window: &WebviewWindow) -> Option<Bar> {
+fn read() -> windows::core::Result<Arc<Desktop>> {
+    let _com = Com::init()?;
+    Ok(Arc::new(wallpaper::read()?))
+}
+
+fn keep_wallpaper(app: &AppHandle, generation: u64, desktop: &Arc<Desktop>) {
+    let backdrops = app.state::<Backdrops>();
+    let mut stored = backdrops.lock();
+    let older = stored
+        .wallpaper
+        .as_ref()
+        .is_none_or(|(paint, _)| *paint < generation);
+    if older {
+        stored.wallpaper = Some((generation, Arc::clone(desktop)));
+    }
+}
+
+fn flyout_panel(app: &AppHandle) -> Option<Surface> {
+    if !flyout::panel().shows_wallpaper() {
+        return None;
+    }
+    let window = app.get_webview_window(flyout::LABEL)?;
+    let rect = flyout::panel_rect(&window)?;
+    surface(flyout::LABEL.to_owned(), &window, rect)
+}
+
+fn bar(label: String, window: &WebviewWindow) -> Option<Surface> {
     let hwnd = window.hwnd().ok()?;
     // Without the overhang: the page anchors the glass to the dock, not to the window.
     let rect = match appbar::window(hwnd) {
@@ -115,7 +204,12 @@ fn bar(label: String, window: &WebviewWindow) -> Option<Bar> {
             }
         }
     };
-    Some(Bar {
+    surface(label, window, rect)
+}
+
+fn surface(label: String, window: &WebviewWindow, rect: RECT) -> Option<Surface> {
+    let hwnd = window.hwnd().ok()?;
+    Some(Surface {
         label,
         rect,
         monitor: monitor::rect(monitor::of(hwnd))?,
@@ -123,38 +217,43 @@ fn bar(label: String, window: &WebviewWindow) -> Option<Bar> {
     })
 }
 
-fn paint(bars: &[Bar]) -> windows::core::Result<Vec<(String, Option<BackdropImage>)>> {
-    let _com = Com::init()?;
-    let desktop = wallpaper::read()?;
+fn render(surfaces: &[Surface], desktop: &Desktop) -> Vec<Painted> {
     let bounds = desktop.bounds();
-
-    Ok(bars
+    surfaces
         .iter()
-        .map(|bar| {
-            let monitor = desktop.monitor(bar.monitor);
+        .map(|surface| {
+            let monitor = desktop.monitor(surface.monitor);
             if monitor.is_none() {
-                eprintln!("{} has no wallpaper monitor", bar.label);
+                eprintln!("{} has no wallpaper monitor", surface.label);
             }
             let layout = Layout {
                 picture: monitor.and_then(|m| m.picture.as_deref()),
                 placement: desktop.placement,
                 background: desktop.background,
-                monitor: bar.monitor,
+                monitor: surface.monitor,
                 desktop: bounds,
             };
-            let image = backdrop::render(&layout, bar.rect, bar.scale).to_image();
-            (bar.label.clone(), Some(image))
+            let image = backdrop::render(&layout, surface.rect, surface.scale).to_image();
+            Painted {
+                label: surface.label.clone(),
+                rect: surface.rect,
+                image: Some(image),
+            }
         })
-        .collect())
+        .collect()
 }
 
-fn publish(app: &AppHandle, generation: u64, painted: Vec<(String, Option<BackdropImage>)>) {
+struct Painted {
+    label: String,
+    rect: RECT,
+    image: Option<BackdropImage>,
+}
+
+fn publish(app: &AppHandle, generation: u64, painted: Vec<Painted>) {
+    // Checked under the lock, so an older paint can never store after a newer one.
     let backdrops = app.state::<Backdrops>();
-    // Checked under the lock, so an older thread can never store after a newer one.
-    let Ok(mut stored) = backdrops.0.lock() else {
-        return;
-    };
-    for (label, image) in painted {
+    let mut stored = backdrops.lock();
+    for Painted { label, rect, image } in painted {
         if stored.newest.get(&label) != Some(&generation) {
             continue;
         }
@@ -162,8 +261,17 @@ fn publish(app: &AppHandle, generation: u64, painted: Vec<(String, Option<Backdr
             eprintln!("{label} could not get its backdrop: {error}");
         }
         match image {
-            Some(image) => stored.images.insert(label, image),
-            None => stored.images.remove(&label),
-        };
+            Some(image) => {
+                let kept = Kept {
+                    rect,
+                    wallpaper: generation,
+                    image,
+                };
+                stored.images.insert(label, kept);
+            }
+            None => {
+                stored.images.remove(&label);
+            }
+        }
     }
 }

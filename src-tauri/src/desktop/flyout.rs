@@ -12,6 +12,7 @@ use tauri::{
     WebviewWindowBuilder,
 };
 use ts_rs::TS;
+use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use crate::services::{pages, window};
@@ -37,12 +38,13 @@ const CLICK_AFTER_PRESS: Duration = Duration::from_millis(500);
 
 /// What the flyout shows: each widget of the menu bar has its own panel in the one window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum Panel {
     Media,
     Network,
     Volume,
+    ControlCenter,
 }
 
 impl Panel {
@@ -52,7 +54,14 @@ impl Panel {
             Self::Media => (320.0, 188.0),
             Self::Network => (300.0, 108.0),
             Self::Volume => (300.0, 92.0),
+            // The grid of `ControlCenterFlyout.vue`: two rows of tiles and the sound below.
+            Self::ControlCenter => (320.0, 222.0),
         }
+    }
+
+    /// Whether its glass is the wallpaper under it, as the bar's. The media panel has its cover.
+    pub fn shows_wallpaper(self) -> bool {
+        self != Self::Media
     }
 
     /// Size of the window that holds the panel, margins included, in logical pixels.
@@ -143,8 +152,24 @@ pub fn toggle(
     flyout.set_position(position)?;
     flyout.set_size(size)?;
     flyout.set_position(position)?;
+    if panel.shows_wallpaper() {
+        super::backdrop::refresh_flyout(app);
+    }
     super::set_visible(&flyout, true)?;
     flyout.set_focus()
+}
+
+/// Where the panel is drawn inside the flyout window, in physical screen pixels.
+pub fn panel_rect(flyout: &WebviewWindow) -> Option<RECT> {
+    let scale = flyout.scale_factor().ok()?;
+    let position = flyout.outer_position().ok()?;
+    let size = flyout.outer_size().ok()?;
+    Some(RECT {
+        left: position.x + physical(MARGIN_SIDE, scale),
+        top: position.y + physical(MARGIN_TOP, scale),
+        right: position.x + size.width as i32 - physical(MARGIN_SIDE, scale),
+        bottom: position.y + size.height as i32 - physical(MARGIN_BOTTOM, scale),
+    })
 }
 
 /// The panel the flyout shows, or showed last.
@@ -251,6 +276,7 @@ fn destroy_later(app: &AppHandle) {
             if let Err(error) = flyout.destroy() {
                 eprintln!("the flyout could not be destroyed: {error}");
             }
+            super::backdrop::forget(&app, &[LABEL.to_owned()]);
         });
     if let Err(error) = spawned {
         eprintln!("the flyout cannot be destroyed later: {error}");
@@ -285,6 +311,14 @@ fn physical(logical: f64, scale: f64) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_panel_but_media_shows_the_wallpaper() {
+        assert!(!Panel::Media.shows_wallpaper());
+        assert!(Panel::Network.shows_wallpaper());
+        assert!(Panel::Volume.shows_wallpaper());
+        assert!(Panel::ControlCenter.shows_wallpaper());
+    }
 
     #[test]
     fn panel_is_centred_under_the_widget() {

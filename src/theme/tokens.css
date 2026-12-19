@@ -29,6 +29,23 @@
   --flyout-shadow: 0 10px 22px -6px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(0 0 0 / 0.08);
   --flyout-highlight: inset 0 1px 0 rgb(255 255 255 / 0.22);
 
+  /* The control center: tiles on the panel, rows inside a tile, and the size of its grid, which
+     `Panel::ControlCenter` in src-tauri/src/desktop/flyout.rs makes room for. */
+  --control-row: 56px;
+  --control-gap: 10px;
+  --control-tile-radius: 14px;
+  --control-tile: color-mix(in srgb, currentColor 10%, transparent);
+  --control-tile-hover: color-mix(in srgb, currentColor 16%, transparent);
+  --control-row-hover: color-mix(in srgb, currentColor 8%, transparent);
+  /* Windows' default accent until Rust reads the user's (AccentDark1 and AccentLight2). */
+  --accent-on-light: rgb(0 95 184);
+  --accent-on-dark: rgb(153 235 255);
+  --text-on-accent-light: rgb(255 255 255);
+  --text-on-accent-dark: rgb(0 0 0 / 0.88);
+
+  --text-secondary-opacity: 0.7;
+  --disabled-opacity: 0.5;
+
   --menubar-height: 32px;
   --bar-button-radius: 6px;
   --bar-button-hover: color-mix(in srgb, currentColor 12%, transparent);
