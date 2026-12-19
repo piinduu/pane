@@ -30,6 +30,9 @@
   --flyout-highlight: inset 0 1px 0 rgb(255 255 255 / 0.22);
 
   --menubar-height: 32px;
+  --bar-button-radius: 6px;
+  --bar-button-hover: color-mix(in srgb, currentColor 12%, transparent);
+  --bar-button-active: color-mix(in srgb, currentColor 20%, transparent);
   --dock-radius: 24px;
   --dock-padding-x: 10px;
   --dock-padding-top: 9px;

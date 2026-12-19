@@ -40,7 +40,7 @@ function turn(event: WheelEvent) {
   <button
     v-if="volume"
     ref="root"
-    class="volume"
+    class="bar-button bar-button--icon"
     :aria-label="label"
     @pointerdown.stop
     @click="toggleFlyout('volume', root)"
@@ -49,26 +49,3 @@ function turn(event: WheelEvent) {
     <VolumeIcon :level="volume.level" :muted="volume.muted" />
   </button>
 </template>
-
-<style scoped>
-.volume {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: none;
-  color: inherit;
-  font-size: 16px;
-}
-
-.volume:hover {
-  background: color-mix(in srgb, currentColor 12%, transparent);
-}
-
-.volume:active {
-  background: color-mix(in srgb, currentColor 20%, transparent);
-}
-</style>
