@@ -1,10 +1,14 @@
-use windows::Win32::Foundation::PROPERTYKEY;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use windows::Win32::Foundation::{ERROR_TIMEOUT, PROPERTYKEY};
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
-use windows::core::{PCWSTR, PWSTR, Result};
+use windows::core::{Error, PCWSTR, PWSTR, Result, RuntimeType};
+use windows_future::{AsyncOperationCompletedHandler, IAsyncOperation};
 
 /// Keeps COM initialised on the current thread while it lives.
 pub struct Com(());
@@ -29,6 +33,24 @@ impl Drop for Com {
     fn drop(&mut self) {
         unsafe { CoUninitialize() };
     }
+}
+
+/// The result of a WinRT `operation`, or a timeout error after `timeout`.
+pub fn finish<T: RuntimeType + 'static>(
+    operation: IAsyncOperation<T>,
+    timeout: Duration,
+) -> Result<T> {
+    let (done, finished) = mpsc::channel();
+    // Windows calls it straight away if the operation has already completed.
+    operation.SetCompleted(&AsyncOperationCompletedHandler::new(move |_, _| {
+        let _ = done.send(());
+        Ok(())
+    }))?;
+    if finished.recv_timeout(timeout).is_err() {
+        let _ = operation.Cancel();
+        return Err(Error::from(ERROR_TIMEOUT.to_hresult()));
+    }
+    operation.GetResults()
 }
 
 /// A string that COM allocated for us to free.
