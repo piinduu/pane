@@ -44,6 +44,7 @@ pub fn run() {
             commands::battery,
             commands::clock_format,
             commands::close_flyout,
+            commands::close_flyout_and_hidden_icons,
             commands::dock_apps,
             commands::flyout_panel,
             commands::glass_allowed,
@@ -60,6 +61,7 @@ pub fn run() {
             commands::set_radio,
             commands::set_volume,
             commands::toggle_flyout,
+            commands::toggle_hidden_icons,
             commands::volume
         ])
         .on_window_event(|window, event| match event {

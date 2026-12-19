@@ -15,7 +15,7 @@ use ts_rs::TS;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
-use crate::services::{pages, window};
+use crate::services::{hidden_icons, pages, window};
 
 pub const LABEL: &str = "flyout";
 const PANEL_EVENT: &str = "flyout-panel-changed";
@@ -26,9 +26,9 @@ const MARGIN_TOP: f64 = 4.0;
 const MARGIN_SIDE: f64 = 16.0;
 const MARGIN_BOTTOM: f64 = 24.0;
 /// Between the bottom of the bar and the top of the panel.
-const GAP: f64 = 6.0;
+pub(super) const GAP: f64 = 6.0;
 /// Closest the panel gets to the sides of the monitor.
-const EDGE: f64 = 8.0;
+pub(super) const EDGE: f64 = 8.0;
 
 /// A WebView costs ~30 MB even while hidden (measured in release), so the flyout only exists
 /// while it is used. It is kept this long after closing, so that opening it again is instant.
@@ -100,6 +100,9 @@ pub fn toggle(
     left: f64,
     right: f64,
 ) -> tauri::Result<()> {
+    if let Err(error) = hidden_icons::close() {
+        eprintln!("the hidden icons could not be closed: {error}");
+    }
     pages::close_focused_system_page();
     let mut opened_from = opened_from();
     CHANGES.fetch_add(1, Ordering::SeqCst);
@@ -304,7 +307,7 @@ fn place(
     )
 }
 
-fn physical(logical: f64, scale: f64) -> i32 {
+pub(super) fn physical(logical: f64, scale: f64) -> i32 {
     (logical * scale).round() as i32
 }
 
