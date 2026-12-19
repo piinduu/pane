@@ -14,7 +14,7 @@ use tauri::{
 use ts_rs::TS;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
-use crate::services::window;
+use crate::services::{pages, window};
 
 pub const LABEL: &str = "flyout";
 const PANEL_EVENT: &str = "flyout-panel-changed";
@@ -91,6 +91,7 @@ pub fn toggle(
     left: f64,
     right: f64,
 ) -> tauri::Result<()> {
+    pages::close_focused_system_page();
     let mut opened_from = opened_from();
     CHANGES.fetch_add(1, Ordering::SeqCst);
     let existing = app.get_webview_window(LABEL);
