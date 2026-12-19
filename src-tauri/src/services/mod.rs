@@ -7,6 +7,7 @@ pub mod backdrop;
 pub mod battery;
 pub mod com;
 pub mod config;
+pub mod hidden_icons;
 mod imaging;
 mod keys;
 pub mod media;

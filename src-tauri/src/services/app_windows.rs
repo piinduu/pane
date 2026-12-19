@@ -80,6 +80,15 @@ pub struct AppWindow {
     pub app: AppIdentity,
 }
 
+/// The app window nearest the top that is not minimized: the one Windows would give the focus to
+/// if the window in front went away.
+pub fn topmost() -> Option<HWND> {
+    let own = unsafe { GetCurrentProcessId() };
+    top_level_windows()
+        .into_iter()
+        .find(|&window| is_shown(window, own) && !unsafe { IsIconic(window) }.as_bool())
+}
+
 /// Every app window, topmost first: the first window of an app is the one it used last.
 pub fn list() -> Vec<AppWindow> {
     let own = unsafe { GetCurrentProcessId() };
@@ -152,19 +161,10 @@ fn top_level_windows() -> Vec<HWND> {
 }
 
 fn describe(window: HWND, own_process: u32) -> Option<AppWindow> {
-    if !unsafe { IsWindowVisible(window) }.as_bool() {
+    if !is_shown(window, own_process) {
         return None;
     }
-    let ex_style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
-    let owned = unsafe { GetWindow(window, GW_OWNER) }.is_ok_and(|owner| !owner.is_invalid());
-    if !is_app_window(ex_style, owned) || is_cloaked(window) {
-        return None;
-    }
-    let process = process_of(window);
-    if process == 0 || process == own_process {
-        return None;
-    }
-    let (process_id, program) = process_identity(process);
+    let (process_id, program) = process_identity(process_of(window));
     let app = identify(
         &class_name(window),
         window_app_id(window),
@@ -175,6 +175,20 @@ fn describe(window: HWND, own_process: u32) -> Option<AppWindow> {
         handle: window.0 as isize,
         app,
     })
+}
+
+/// Whether the taskbar would show the window, leaving out Pane's own.
+fn is_shown(window: HWND, own_process: u32) -> bool {
+    if !unsafe { IsWindowVisible(window) }.as_bool() {
+        return false;
+    }
+    let ex_style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
+    let owned = unsafe { GetWindow(window, GW_OWNER) }.is_ok_and(|owner| !owner.is_invalid());
+    if !is_app_window(ex_style, owned) || is_cloaked(window) {
+        return false;
+    }
+    let process = process_of(window);
+    process != 0 && process != own_process
 }
 
 /// The taskbar's rule for which windows it shows, given a visible window that is not cloaked.
