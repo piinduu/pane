@@ -3,9 +3,11 @@ import { computed } from 'vue'
 import { useBackdrop } from '@/composables/useBackdrop'
 import { useGlass } from '@/composables/useGlass'
 import { closeFlyout } from '@/windows/flyout/control'
+import BatteryWidget from './BatteryWidget.vue'
 import MenuClock from './MenuClock.vue'
 import NetworkWidget from './NetworkWidget.vue'
 import NowPlayingWidget from './NowPlayingWidget.vue'
+import QuickSettingsWidget from './QuickSettingsWidget.vue'
 import VolumeWidget from './VolumeWidget.vue'
 
 const backdrop = useBackdrop()
@@ -27,6 +29,8 @@ const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.u
       <NowPlayingWidget />
       <NetworkWidget />
       <VolumeWidget />
+      <BatteryWidget />
+      <QuickSettingsWidget />
       <MenuClock />
     </div>
   </header>

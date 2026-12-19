@@ -16,6 +16,12 @@ describe('clockFormatters', () => {
     expect(date(afternoon)).toBe('Wed Dec 16')
   })
 
+  it('writes the whole date and time for screen readers', () => {
+    const { full } = clockFormatters({ locale: 'en-US', hour12: false })
+
+    expect(full(afternoon)).toBe('Wednesday, December 16, 2026 at 14:32')
+  })
+
   it('uses 24 hours when Windows does', () => {
     const { time } = clockFormatters({ locale: 'en-US', hour12: false })
 

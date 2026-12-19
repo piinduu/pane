@@ -2,9 +2,10 @@
 
 use serde::Deserialize;
 use ts_rs::TS;
+use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_A, VK_N};
 use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 
-use super::shell;
+use super::{keys, shell};
 
 /// A closed list, so that a page cannot open any URI.
 #[derive(Clone, Copy, Debug, Deserialize, TS)]
@@ -14,29 +15,54 @@ pub enum SystemPage {
     /// The Wi-Fi and other networks to connect to, from the Windows quick settings.
     AvailableNetworks,
     NetworkSettings,
+    /// Brightness, airplane mode, accessibility and the rest Pane leaves to Windows.
+    QuickSettings,
+    /// The notifications and the calendar.
+    Notifications,
+    PowerSettings,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Opener {
+    Uri(&'static str),
+    /// Windows + this key, as the taskbar opens its panels. The panel gets the focus, and it
+    /// closes on a click outside or on the same keys again.
+    WindowsKey(VIRTUAL_KEY),
 }
 
 impl SystemPage {
-    fn uri(self) -> &'static str {
+    fn opener(self) -> Opener {
         match self {
-            Self::AvailableNetworks => "ms-availablenetworks:",
-            Self::NetworkSettings => "ms-settings:network",
+            Self::AvailableNetworks => Opener::Uri("ms-availablenetworks:"),
+            Self::NetworkSettings => Opener::Uri("ms-settings:network"),
+            // `ms-actioncenter:controlcenter` opens it without the focus on build 26300, and then
+            // nothing closes it but Windows + A.
+            Self::QuickSettings => Opener::WindowsKey(VK_A),
+            // On build 26300 `ms-actioncenter:` opens nothing, or the quick settings.
+            Self::Notifications => Opener::WindowsKey(VK_N),
+            Self::PowerSettings => Opener::Uri("ms-settings:powersleep"),
         }
     }
 
-    /// Opens the page on a shell thread of its own. Call it while Pane still has the click that
-    /// asked for it: that is what lets the page come to the front, and it is gone once the
-    /// flyout that had the focus closes.
+    /// Call it from the click that asked for it, while Pane still has that input: that is what lets
+    /// a page come to the front. From the flyout, that means before it closes and loses the focus.
     pub fn open(self) {
-        let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
-        let opened = shell::spawn("system-page", move || {
-            if let Err(error) = shell::open_uri(self.uri()) {
-                eprintln!("{} could not be opened: {error}", self.uri());
-            }
-        });
-        if let Err(error) = opened {
-            eprintln!("{} could not be opened: {error}", self.uri());
+        match self.opener() {
+            Opener::Uri(uri) => open_uri(uri),
+            Opener::WindowsKey(key) => keys::press_with_windows_key(key),
         }
+    }
+}
+
+fn open_uri(uri: &'static str) {
+    let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+    let opened = shell::spawn("system-page", move || {
+        if let Err(error) = shell::open_uri(uri) {
+            eprintln!("{uri} could not be opened: {error}");
+        }
+    });
+    if let Err(error) = opened {
+        eprintln!("{uri} could not be opened: {error}");
     }
 }
 
@@ -45,8 +71,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_page_opens_a_windows_uri() {
-        assert_eq!(SystemPage::AvailableNetworks.uri(), "ms-availablenetworks:");
-        assert_eq!(SystemPage::NetworkSettings.uri(), "ms-settings:network");
+    fn pages_with_a_working_uri_open_by_it() {
+        assert_eq!(
+            SystemPage::AvailableNetworks.opener(),
+            Opener::Uri("ms-availablenetworks:")
+        );
+        assert_eq!(
+            SystemPage::NetworkSettings.opener(),
+            Opener::Uri("ms-settings:network")
+        );
+        assert_eq!(
+            SystemPage::PowerSettings.opener(),
+            Opener::Uri("ms-settings:powersleep")
+        );
+    }
+
+    #[test]
+    fn windows_panels_open_with_their_windows_key() {
+        assert_eq!(SystemPage::QuickSettings.opener(), Opener::WindowsKey(VK_A));
+        assert_eq!(SystemPage::Notifications.opener(), Opener::WindowsKey(VK_N));
     }
 }
