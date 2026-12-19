@@ -6,6 +6,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
 use desktop::dock;
 use desktop::flyout::{self, Panel};
+use services::appearance::AppearanceWatch;
 use services::apps::AppsWatch;
 use services::audio::AudioWatch;
 use services::battery::BatteryWatch;
@@ -15,6 +16,7 @@ use services::network::NetworkWatch;
 use services::radios::RadiosWatch;
 use services::system::GlassWatch;
 
+const APPEARANCE_EVENT: &str = "appearance-changed";
 const BATTERY_EVENT: &str = "battery-changed";
 const DOCK_APPS_EVENT: &str = "dock-apps-changed";
 const GLASS_EVENT: &str = "glass-changed";
@@ -37,6 +39,7 @@ pub fn run() {
         .manage(desktop::Backdrops::default())
         .invoke_handler(tauri::generate_handler![
             commands::activate_app,
+            commands::appearance,
             commands::backdrop,
             commands::battery,
             commands::clock_format,
@@ -50,6 +53,7 @@ pub fn run() {
             commands::now_playing,
             commands::open_system_page,
             commands::radios,
+            commands::set_dark_mode,
             commands::set_dock_overhang,
             commands::set_dock_size,
             commands::set_muted,
@@ -93,6 +97,7 @@ pub fn run() {
             watch_network(app.handle());
             watch_battery(app.handle());
             watch_radios(app.handle());
+            watch_appearance(app.handle());
             watch_apps(app.handle());
             Ok(())
         })
@@ -193,6 +198,20 @@ fn watch_radios(app: &AppHandle) {
             app.manage(watch);
         }
         Err(error) => eprintln!("the radios cannot be followed: {error}"),
+    }
+}
+
+fn watch_appearance(app: &AppHandle) {
+    let emitter = app.clone();
+    match AppearanceWatch::start(move |appearance| {
+        if let Err(error) = emitter.emit(APPEARANCE_EVENT, appearance) {
+            eprintln!("the appearance could not be sent: {error}");
+        }
+    }) {
+        Ok(watch) => {
+            app.manage(watch);
+        }
+        Err(error) => eprintln!("the appearance cannot be followed: {error}"),
     }
 }
 

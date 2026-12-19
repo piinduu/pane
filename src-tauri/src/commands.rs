@@ -2,6 +2,7 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::desktop::flyout::Panel;
 use crate::desktop::{Backdrops, dock, flyout};
+use crate::services::appearance::{self, Appearance, AppearanceWatch};
 use crate::services::apps::{AppsWatch, DockApp};
 use crate::services::audio::{AudioWatch, Volume};
 use crate::services::backdrop::BackdropImage;
@@ -177,4 +178,15 @@ pub fn set_radio(app: AppHandle, kind: RadioKind, on: bool) {
     if let Some(radios) = app.try_state::<RadiosWatch>() {
         radios.switch(kind, on);
     }
+}
+
+/// Dark or light mode and the accent colour. `None` until read, or if it cannot be followed.
+#[tauri::command]
+pub fn appearance(app: AppHandle) -> Option<Appearance> {
+    app.try_state::<AppearanceWatch>()?.current()
+}
+
+#[tauri::command]
+pub fn set_dark_mode(dark: bool) {
+    appearance::set_dark(dark);
 }
