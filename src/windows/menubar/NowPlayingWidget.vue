@@ -12,7 +12,7 @@ const root = useTemplateRef('root')
   <!-- A click here must not reach the bar, which closes the flyout on any other click. -->
   <div v-if="media" ref="root" class="now-playing" @pointerdown.stop>
     <button
-      class="now-playing__open"
+      class="bar-button now-playing__open"
       :aria-label="media.artist ? `${media.title}, ${media.artist}` : media.title"
       @click="toggleFlyout('media', root)"
     >
@@ -27,7 +27,7 @@ const root = useTemplateRef('root')
     </button>
     <button
       v-if="media.controls.playPause"
-      class="now-playing__toggle"
+      class="bar-button now-playing__toggle"
       :aria-label="media.playing ? 'Pause' : 'Play'"
       @click="sendMediaAction({ kind: 'playPause' })"
     >
@@ -47,20 +47,6 @@ const root = useTemplateRef('root')
 .now-playing button {
   display: flex;
   align-items: center;
-  height: 24px;
-  border: none;
-  border-radius: 6px;
-  background: none;
-  color: inherit;
-  font: inherit;
-}
-
-.now-playing button:hover {
-  background: color-mix(in srgb, currentColor 12%, transparent);
-}
-
-.now-playing button:active {
-  background: color-mix(in srgb, currentColor 20%, transparent);
 }
 
 .now-playing__open {
