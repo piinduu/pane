@@ -16,12 +16,10 @@ use windows::Media::Control::{
 };
 use windows::Media::MediaPlaybackAutoRepeatMode as RepeatMode;
 use windows::Storage::Streams::{IRandomAccessStream, IRandomAccessStreamReference};
-use windows::Win32::Foundation::ERROR_TIMEOUT;
-use windows::core::{Error, Interface, Result, RuntimeType};
-use windows_future::{AsyncOperationCompletedHandler, IAsyncOperation};
+use windows::core::{Interface, Result, RuntimeType};
 
 use super::artwork::{self, Artwork};
-use super::com::Com;
+use super::com::{Com, finish};
 
 /// Apps report one change as a burst of events: Spotify sends the title and the cover apart.
 const SETTLE: Duration = Duration::from_millis(150);
@@ -188,7 +186,7 @@ struct Watch {
 impl Watch {
     fn run(self) -> Result<()> {
         let _com = Com::init()?;
-        let manager = finish(Manager::RequestAsync()?)?;
+        let manager = finish(Manager::RequestAsync()?, READ_TIMEOUT)?;
         // Both live as long as the thread, which is the whole app.
         manager.CurrentSessionChanged(&handler(&self.sender, Message::Session))?;
         manager.SessionsChanged(&handler(&self.sender, Message::Session))?;
@@ -473,7 +471,7 @@ impl Progress {
 }
 
 fn read_track(session: &Session) -> Result<(Option<Track>, Option<Artwork>)> {
-    let properties = finish(session.TryGetMediaPropertiesAsync()?)?;
+    let properties = finish(session.TryGetMediaPropertiesAsync()?, READ_TIMEOUT)?;
     let title = properties.Title()?.to_string_lossy();
     if title.trim().is_empty() {
         return Ok((None, None));
@@ -497,7 +495,7 @@ fn read_track(session: &Session) -> Result<(Option<Track>, Option<Artwork>)> {
 }
 
 fn read_artwork(thumbnail: &IRandomAccessStreamReference) -> Result<Artwork> {
-    let stream: IRandomAccessStream = finish(thumbnail.OpenReadAsync()?)?.cast()?;
+    let stream: IRandomAccessStream = finish(thumbnail.OpenReadAsync()?, READ_TIMEOUT)?.cast()?;
     artwork::read(&stream)
 }
 
@@ -590,21 +588,6 @@ impl From<Repeat> for RepeatMode {
             Repeat::List => Self::List,
         }
     }
-}
-
-/// The result of `operation`, or a timeout error after [`READ_TIMEOUT`].
-fn finish<T: RuntimeType + 'static>(operation: IAsyncOperation<T>) -> Result<T> {
-    let (done, finished) = mpsc::channel();
-    // Windows calls it straight away if the operation has already completed.
-    operation.SetCompleted(&AsyncOperationCompletedHandler::new(move |_, _| {
-        let _ = done.send(());
-        Ok(())
-    }))?;
-    if finished.recv_timeout(READ_TIMEOUT).is_err() {
-        let _ = operation.Cancel();
-        return Err(Error::from(ERROR_TIMEOUT.to_hresult()));
-    }
-    operation.GetResults()
 }
 
 fn ms(ticks: i64) -> f64 {
