@@ -3,4 +3,4 @@
 /**
  * A closed list, so that a page cannot open any URI.
  */
-export type SystemPage = "availableNetworks" | "networkSettings";
+export type SystemPage = "availableNetworks" | "networkSettings" | "quickSettings" | "notifications" | "powerSettings";

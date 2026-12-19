@@ -3,6 +3,8 @@ import type { ClockFormat } from '@/bindings/ClockFormat'
 export interface ClockFormatters {
   date: (date: Date) => string
   time: (date: Date) => string
+  /** The whole date and time, for screen readers. */
+  full: (date: Date) => string
 }
 
 /**
@@ -22,6 +24,12 @@ export function clockFormatters(format: ClockFormat | null): ClockFormatters {
     hourCycle: format ? (format.hour12 ? 'h12' : 'h23') : undefined,
   })
 
+  const full = new Intl.DateTimeFormat(locale, {
+    dateStyle: 'full',
+    timeStyle: 'short',
+    hourCycle: format ? (format.hour12 ? 'h12' : 'h23') : undefined,
+  })
+
   return {
     date: (value) =>
       date
@@ -29,6 +37,7 @@ export function clockFormatters(format: ClockFormat | null): ClockFormatters {
         .map((part) => (part.type === 'literal' ? part.value.replace(',', '') : part.value))
         .join(''),
     time: (value) => time.format(value),
+    full: (value) => full.format(value),
   }
 }
 

@@ -7,6 +7,7 @@ pub mod battery;
 pub mod com;
 pub mod config;
 mod imaging;
+mod keys;
 pub mod media;
 pub mod network;
 pub mod pages;
