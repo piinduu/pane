@@ -9,6 +9,7 @@ use crate::services::battery::{Battery, BatteryWatch};
 use crate::services::media::{MediaAction, MediaWatch, NowPlaying};
 use crate::services::network::{Network, NetworkWatch};
 use crate::services::pages::SystemPage;
+use crate::services::radios::{RadioKind, Radios, RadiosWatch};
 use crate::services::system;
 
 /// The blurred wallpaper behind the calling window, once it has been painted.
@@ -161,4 +162,19 @@ pub fn set_muted(app: AppHandle, muted: bool) {
 #[tauri::command]
 pub fn battery(app: AppHandle) -> Option<Battery> {
     app.try_state::<BatteryWatch>()?.current()
+}
+
+/// The Wi-Fi and Bluetooth radios, none if they cannot be followed.
+#[tauri::command]
+pub fn radios(app: AppHandle) -> Radios {
+    app.try_state::<RadiosWatch>()
+        .map(|radios| radios.current())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn set_radio(app: AppHandle, kind: RadioKind, on: bool) {
+    if let Some(radios) = app.try_state::<RadiosWatch>() {
+        radios.switch(kind, on);
+    }
 }

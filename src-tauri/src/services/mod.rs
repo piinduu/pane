@@ -11,6 +11,7 @@ mod keys;
 pub mod media;
 pub mod network;
 pub mod pages;
+pub mod radios;
 mod shell;
 pub mod system;
 pub mod wallpaper;

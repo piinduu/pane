@@ -12,6 +12,7 @@ use services::battery::BatteryWatch;
 use services::config;
 use services::media::MediaWatch;
 use services::network::NetworkWatch;
+use services::radios::RadiosWatch;
 use services::system::GlassWatch;
 
 const BATTERY_EVENT: &str = "battery-changed";
@@ -19,6 +20,7 @@ const DOCK_APPS_EVENT: &str = "dock-apps-changed";
 const GLASS_EVENT: &str = "glass-changed";
 const MEDIA_EVENT: &str = "media-changed";
 const NETWORK_EVENT: &str = "network-changed";
+const RADIOS_EVENT: &str = "radios-changed";
 const VOLUME_EVENT: &str = "volume-changed";
 
 pub fn run() {
@@ -47,9 +49,11 @@ pub fn run() {
             commands::network,
             commands::now_playing,
             commands::open_system_page,
+            commands::radios,
             commands::set_dock_overhang,
             commands::set_dock_size,
             commands::set_muted,
+            commands::set_radio,
             commands::set_volume,
             commands::toggle_flyout,
             commands::volume
@@ -88,6 +92,7 @@ pub fn run() {
             watch_audio(app.handle());
             watch_network(app.handle());
             watch_battery(app.handle());
+            watch_radios(app.handle());
             watch_apps(app.handle());
             Ok(())
         })
@@ -174,6 +179,20 @@ fn watch_battery(app: &AppHandle) {
             app.manage(watch);
         }
         Err(error) => eprintln!("the battery cannot be followed: {error}"),
+    }
+}
+
+fn watch_radios(app: &AppHandle) {
+    let emitter = app.clone();
+    match RadiosWatch::start(move |radios| {
+        if let Err(error) = emitter.emit(RADIOS_EVENT, radios) {
+            eprintln!("the radios could not be sent: {error}");
+        }
+    }) {
+        Ok(watch) => {
+            app.manage(watch);
+        }
+        Err(error) => eprintln!("the radios cannot be followed: {error}"),
     }
 }
 
