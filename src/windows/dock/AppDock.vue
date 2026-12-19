@@ -6,7 +6,7 @@ import type { DockApp } from '@/bindings/DockApp'
 import { activateApp, launchApp, useDockApps } from '@/composables/useDockApps'
 import { useElementSize } from '@/composables/useElementSize'
 import { useGlass } from '@/composables/useGlass'
-import { closeFlyout } from '@/windows/flyout/control'
+import { closeFlyoutAndHiddenIcons } from '@/windows/flyout/control'
 
 /** CSS pixels the window reaches above the dock while a name shows. */
 const OVERHANG = 40
@@ -136,7 +136,7 @@ watch(
       class="dock"
       :style="style"
       aria-label="Dock"
-      @pointerdown="closeFlyout"
+      @pointerdown="closeFlyoutAndHiddenIcons"
       @pointerleave="hoveredKey = null"
     >
       <template v-for="(app, index) in apps" :key="itemKey(app, index)">

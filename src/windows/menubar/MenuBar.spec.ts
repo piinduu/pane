@@ -16,6 +16,7 @@ function mountBar() {
     global: {
       stubs: {
         BatteryWidget: true,
+        HiddenIconsWidget: true,
         MenuClock: true,
         NetworkWidget: true,
         NowPlayingWidget: true,
@@ -38,11 +39,12 @@ describe('MenuBar', () => {
     expect(wrapper.text()).toContain('Pane')
   })
 
-  it('shows what is playing, the system icons, the control center and the clock, in that order', () => {
+  it('shows the hidden icons, what is playing, the system icons, the control center and the clock, in that order', () => {
     const wrapper = mountBar()
     const widgets = wrapper.findAll('.menubar__status > *')
 
     expect(widgets.map((widget) => widget.element.tagName.toLowerCase())).toEqual([
+      'hidden-icons-widget-stub',
       'now-playing-widget-stub',
       'network-widget-stub',
       'volume-widget-stub',
@@ -52,12 +54,12 @@ describe('MenuBar', () => {
     ])
   })
 
-  it('closes the flyout when it is clicked', async () => {
+  it('closes the flyout and the hidden icons when it is pressed', async () => {
     const wrapper = mountBar()
 
     await wrapper.get('header').trigger('pointerdown')
 
-    expect(invoke).toHaveBeenCalledWith('close_flyout')
+    expect(invoke).toHaveBeenCalledWith('close_flyout_and_hidden_icons')
   })
 
   it('stays solid until there is a backdrop', () => {
