@@ -159,12 +159,12 @@ describe('AppDock', () => {
     expect(activateApp).not.toHaveBeenCalled()
   })
 
-  it('closes the flyout when it is clicked', async () => {
+  it('closes the flyout and the hidden icons when it is pressed', async () => {
     const wrapper = mount(AppDock)
 
     await wrapper.get('nav').trigger('pointerdown')
 
-    expect(invoke).toHaveBeenCalledWith('close_flyout')
+    expect(invoke).toHaveBeenCalledWith('close_flyout_and_hidden_icons')
   })
 
   it('tells Rust the size it was laid out at', async () => {

@@ -2,8 +2,9 @@
 import { computed } from 'vue'
 import { useBackdrop } from '@/composables/useBackdrop'
 import { useGlass } from '@/composables/useGlass'
-import { closeFlyout } from '@/windows/flyout/control'
+import { closeFlyoutAndHiddenIcons } from '@/windows/flyout/control'
 import BatteryWidget from './BatteryWidget.vue'
+import HiddenIconsWidget from './HiddenIconsWidget.vue'
 import MenuClock from './MenuClock.vue'
 import NetworkWidget from './NetworkWidget.vue'
 import NowPlayingWidget from './NowPlayingWidget.vue'
@@ -21,11 +22,12 @@ const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.u
     class="menubar"
     :class="glass ? ['menubar--glass', `menubar--${glass.tone}`] : []"
     :style="style"
-    @pointerdown="closeFlyout"
+    @pointerdown="closeFlyoutAndHiddenIcons"
   >
     <span class="menubar__title">Pane</span>
     <div class="menubar__status">
-      <!-- Music first: its width changes with the song, and the icons after it stay put. -->
+      <HiddenIconsWidget />
+      <!-- Music before the icons: its width changes with the song, and the icons after it stay put. -->
       <NowPlayingWidget />
       <NetworkWidget />
       <VolumeWidget />
