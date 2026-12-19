@@ -8,11 +8,13 @@ use desktop::dock;
 use desktop::flyout::{self, Panel};
 use services::apps::AppsWatch;
 use services::audio::AudioWatch;
+use services::battery::BatteryWatch;
 use services::config;
 use services::media::MediaWatch;
 use services::network::NetworkWatch;
 use services::system::GlassWatch;
 
+const BATTERY_EVENT: &str = "battery-changed";
 const DOCK_APPS_EVENT: &str = "dock-apps-changed";
 const GLASS_EVENT: &str = "glass-changed";
 const MEDIA_EVENT: &str = "media-changed";
@@ -34,6 +36,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::activate_app,
             commands::backdrop,
+            commands::battery,
             commands::clock_format,
             commands::close_flyout,
             commands::dock_apps,
@@ -78,6 +81,7 @@ pub fn run() {
             watch_media(app.handle());
             watch_audio(app.handle());
             watch_network(app.handle());
+            watch_battery(app.handle());
             watch_apps(app.handle());
             Ok(())
         })
@@ -150,6 +154,20 @@ fn watch_network(app: &AppHandle) {
             app.manage(watch);
         }
         Err(error) => eprintln!("the network cannot be followed: {error}"),
+    }
+}
+
+fn watch_battery(app: &AppHandle) {
+    let emitter = app.clone();
+    match BatteryWatch::start(move |battery| {
+        if let Err(error) = emitter.emit(BATTERY_EVENT, battery) {
+            eprintln!("the battery could not be sent: {error}");
+        }
+    }) {
+        Ok(watch) => {
+            app.manage(watch);
+        }
+        Err(error) => eprintln!("the battery cannot be followed: {error}"),
     }
 }
 

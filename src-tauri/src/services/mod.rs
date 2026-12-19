@@ -3,6 +3,7 @@ pub mod apps;
 pub mod artwork;
 pub mod audio;
 pub mod backdrop;
+pub mod battery;
 pub mod com;
 pub mod config;
 mod imaging;
