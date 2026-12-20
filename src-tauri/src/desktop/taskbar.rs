@@ -1,7 +1,10 @@
-//! Windows' own taskbar, set to hide itself while Pane runs so that the dock takes its place.
-//! The user's setting is saved to a file before it changes, and put back when Pane exits and
-//! again when it starts, in case the last run did not get to exit cleanly.
+//! Windows' own taskbars, hidden while Pane runs so that the dock takes their place. They are set
+//! to hide themselves, which frees their strip of the screen, and their windows are hidden too, so
+//! they do not slide up at the screen edge. The user's setting is saved to a file before it
+//! changes, and put back when Pane exits and again when it starts, in case the last run did not
+//! get to exit cleanly.
 
+use std::cell::Cell;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -10,13 +13,23 @@ use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, HWND, LPARAM};
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_BINARY, RRF_RT_REG_BINARY, RegGetValueW, RegSetKeyValueW,
 };
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Shell::{
     ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
 };
-use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CHILDID_SELF, EVENT_OBJECT_SHOW, FindWindowExW, FindWindowW, IsWindowVisible, OBJID_WINDOW,
+    SW_HIDE, SW_SHOWNA, ShowWindowAsync, WINEVENT_OUTOFCONTEXT,
+};
 use windows::core::{PCWSTR, w};
 
-const FILE_NAME: &str = "taskbar-state";
+use crate::services::window::{class_name, process_of};
+
+const SETTING_FILE_NAME: &str = "taskbar-state";
+const HIDDEN_MARKER_FILE_NAME: &str = "taskbar-hidden";
+
+const MAIN_CLASS: PCWSTR = w!("Shell_TrayWnd");
+const SECONDARY_CLASS: PCWSTR = w!("Shell_SecondaryTrayWnd");
 
 // Where Explorer keeps the taskbar's settings between runs. Not documented, but stable since
 // Windows 8: byte 8 of `Settings` holds the auto-hide flag in its lowest bit.
@@ -25,16 +38,20 @@ const SETTINGS_VALUE: PCWSTR = w!("Settings");
 const AUTO_HIDE_BYTE: usize = 8;
 const AUTO_HIDE_BIT: u8 = 0x01;
 
-/// Sets the taskbar to hide itself, after saving the user's setting in `dir`.
+thread_local! {
+    static SHOW_HOOK: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
+}
+
+/// Hides the taskbars, after saving the user's setting in `dir`.
 pub fn hide(dir: &Path) {
     restore(dir);
     rehide(dir);
 }
 
-/// Hides the taskbar again, for when Explorer creates it anew. Explorer stores the setting only
-/// shortly after it starts, not when it changes, so after a crash or a forced restart the taskbar
-/// comes back shown. Explorer may also not have been running when Pane started, and then nothing
-/// was hidden yet.
+/// Hides the taskbars again, for when Explorer creates them anew. Explorer stores the auto-hide
+/// setting only shortly after it starts, not when it changes, so after a crash or a forced restart
+/// the taskbar comes back shown. Explorer may also not have been running when Pane started, and
+/// then nothing was hidden yet.
 pub fn rehide(dir: &Path) {
     // Without the taskbar its state reads as 0, the same as "always shown", and saving that could
     // later undo a user's own auto-hide. It is missing while Explorer starts or restarts.
@@ -42,12 +59,27 @@ pub fn rehide(dir: &Path) {
         eprintln!("the taskbar is not there yet, so it stays as it is");
         return;
     };
-    let current = state(taskbar);
-    // Already hidden: by the user, or by Pane before a broadcast that was not a restart.
-    if current & ABS_AUTOHIDE != 0 {
-        return;
+    // Hidden without auto-hide, the taskbar would still keep its strip of the screen empty.
+    if set_auto_hide(dir, taskbar) {
+        hide_taskbars(dir, process_of(taskbar));
     }
-    let path = dir.join(FILE_NAME);
+}
+
+/// Puts back what Pane changed, as saved in `dir`.
+pub fn restore(dir: &Path) {
+    show_taskbars(dir);
+    restore_auto_hide(dir);
+}
+
+/// Turns auto-hide on after saving the user's setting, and tells whether the taskbar now hides
+/// itself.
+fn set_auto_hide(dir: &Path, taskbar: HWND) -> bool {
+    let current = state(taskbar);
+    // Already set: by the user, or by Pane before a broadcast that was not a restart.
+    if current & ABS_AUTOHIDE != 0 {
+        return true;
+    }
+    let path = dir.join(SETTING_FILE_NAME);
     // A saved setting is the user's from before Pane changed it; the current one is Explorer's
     // after a restart.
     if saved(&path).is_none()
@@ -55,14 +87,14 @@ pub fn rehide(dir: &Path) {
     {
         // Changing it without a copy could leave it changed for good after a crash.
         eprintln!("the taskbar setting could not be saved, so it stays as it is: {error}");
-        return;
+        return false;
     }
     set(taskbar, current | ABS_AUTOHIDE);
+    state(taskbar) & ABS_AUTOHIDE != 0
 }
 
-/// Puts back the setting saved in `dir`, if there is one.
-pub fn restore(dir: &Path) {
-    let path = dir.join(FILE_NAME);
+fn restore_auto_hide(dir: &Path) {
+    let path = dir.join(SETTING_FILE_NAME);
     let Some(original) = saved(&path) else {
         return;
     };
@@ -88,8 +120,132 @@ pub fn restore(dir: &Path) {
     }
 }
 
+fn hide_taskbars(dir: &Path, explorer_process: u32) {
+    // Process 0 means the taskbar is already gone, and a hook on it would watch every process.
+    if explorer_process == 0 {
+        return;
+    }
+    let marker = dir.join(HIDDEN_MARKER_FILE_NAME);
+    // Watched first: a taskbar Explorer creates while they are listed is then hidden as it shows.
+    watch_shows(explorer_process);
+    let shown: Vec<HWND> = taskbars().into_iter().filter(|&t| is_shown(t)).collect();
+    if !should_hide(!shown.is_empty(), marker.exists()) {
+        unwatch_shows();
+        return;
+    }
+    if let Err(error) = create_marker(&marker) {
+        // Only the marker tells the next start to show them again after a crash.
+        eprintln!("the taskbars could not be marked as hidden, so they stay shown: {error}");
+        unwatch_shows();
+        return;
+    }
+    for taskbar in shown {
+        hide_async(taskbar);
+    }
+}
+
+/// Taskbars already hidden when Pane started, and not by Pane, belong to whoever hid them.
+fn should_hide(any_shown: bool, marked: bool) -> bool {
+    any_shown || marked
+}
+
+fn show_taskbars(dir: &Path) {
+    unwatch_shows();
+    let marker = dir.join(HIDDEN_MARKER_FILE_NAME);
+    if !marker.exists() {
+        return;
+    }
+    // A taskbar missing now is created shown by Explorer, so the marker has done its job.
+    for taskbar in taskbars() {
+        if !is_shown(taskbar) {
+            unsafe {
+                let _ = ShowWindowAsync(taskbar, SW_SHOWNA);
+            }
+        }
+    }
+    if let Err(error) = fs::remove_file(&marker) {
+        eprintln!("the hidden taskbars marker could not be removed: {error}");
+    }
+}
+
+// Explorer shows a taskbar again on its own, for example the one of a monitor just plugged in.
+fn watch_shows(explorer_process: u32) {
+    unwatch_shows();
+    let hook = unsafe {
+        SetWinEventHook(
+            EVENT_OBJECT_SHOW,
+            EVENT_OBJECT_SHOW,
+            None,
+            Some(on_show),
+            explorer_process,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        )
+    };
+    if hook.is_invalid() {
+        eprintln!("taskbars shown again by Explorer cannot be hidden");
+        return;
+    }
+    SHOW_HOOK.set(Some(hook));
+}
+
+fn unwatch_shows() {
+    // Reached from the panic hook too, possibly while the thread is ending.
+    let hook = SHOW_HOOK.try_with(Cell::take).ok().flatten();
+    if let Some(hook) = hook {
+        let _ = unsafe { UnhookWinEvent(hook) };
+    }
+}
+
+unsafe extern "system" fn on_show(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    window: HWND,
+    object: i32,
+    child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if object == OBJID_WINDOW.0 && child == CHILDID_SELF as i32 && is_taskbar(window) {
+        hide_async(window);
+    }
+}
+
+// Explorer's windows answer from Explorer's thread, and a hung Explorer must not hang Pane.
+fn hide_async(taskbar: HWND) {
+    unsafe {
+        let _ = ShowWindowAsync(taskbar, SW_HIDE);
+    }
+}
+
+fn is_taskbar(window: HWND) -> bool {
+    is_taskbar_class(&class_name(window))
+}
+
+fn is_taskbar_class(class: &str) -> bool {
+    [MAIN_CLASS, SECONDARY_CLASS].iter().any(|known| {
+        class
+            .encode_utf16()
+            .eq(unsafe { known.as_wide() }.iter().copied())
+    })
+}
+
+fn taskbars() -> Vec<HWND> {
+    let mut found: Vec<HWND> = taskbar().into_iter().collect();
+    let mut after = None;
+    while let Ok(secondary) = unsafe { FindWindowExW(None, after, SECONDARY_CLASS, None) } {
+        found.push(secondary);
+        after = Some(secondary);
+    }
+    found
+}
+
+fn is_shown(window: HWND) -> bool {
+    unsafe { IsWindowVisible(window) }.as_bool()
+}
+
 fn taskbar() -> Option<HWND> {
-    unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.ok()
+    unsafe { FindWindowW(MAIN_CLASS, None) }.ok()
 }
 
 fn state(taskbar: HWND) -> u32 {
@@ -163,6 +319,18 @@ fn data(taskbar: HWND) -> APPBARDATA {
     }
 }
 
+fn create_marker(path: &Path) -> io::Result<()> {
+    create_parent(path)?;
+    fs::write(path, "")
+}
+
+fn create_parent(path: &Path) -> io::Result<()> {
+    match path.parent() {
+        Some(dir) => fs::create_dir_all(dir),
+        None => Ok(()),
+    }
+}
+
 fn saved(path: &Path) -> Option<u32> {
     fs::read_to_string(path).ok()?.trim().parse().ok()
 }
@@ -170,9 +338,7 @@ fn saved(path: &Path) -> Option<u32> {
 // Written aside and renamed into place: a half-written file would read as no setting at all, and
 // the next start would save the hidden taskbar as the user's choice.
 fn save(path: &Path, state: u32) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
+    create_parent(path)?;
     let partial = path.with_extension("partial");
     fs::write(&partial, state.to_string())?;
     fs::rename(&partial, path)
@@ -185,7 +351,7 @@ mod tests {
     #[test]
     fn a_saved_setting_reads_back() {
         let dir = std::env::temp_dir().join(format!("pane-taskbar-test-{}", std::process::id()));
-        let path = dir.join(FILE_NAME);
+        let path = dir.join(SETTING_FILE_NAME);
 
         save(&path, 3).unwrap();
 
@@ -197,7 +363,7 @@ mod tests {
     #[test]
     fn a_new_setting_replaces_the_saved_one() {
         let dir = std::env::temp_dir().join(format!("pane-taskbar-again-{}", std::process::id()));
-        let path = dir.join(FILE_NAME);
+        let path = dir.join(SETTING_FILE_NAME);
 
         save(&path, 3).unwrap();
         save(&path, 0).unwrap();
@@ -241,9 +407,44 @@ mod tests {
     }
 
     #[test]
+    fn only_taskbar_classes_are_taskbars() {
+        assert!(is_taskbar_class("Shell_TrayWnd"));
+        assert!(is_taskbar_class("Shell_SecondaryTrayWnd"));
+        assert!(!is_taskbar_class("Shell_TrayWndX"));
+        assert!(!is_taskbar_class("CabinetWClass"));
+    }
+
+    #[test]
+    fn shown_taskbars_are_hidden() {
+        assert!(should_hide(true, false));
+    }
+
+    #[test]
+    fn taskbars_marked_by_a_run_that_crashed_are_hidden_again() {
+        assert!(should_hide(false, true));
+    }
+
+    #[test]
+    fn taskbars_someone_else_hid_are_left_alone() {
+        assert!(!should_hide(false, false));
+    }
+
+    #[test]
+    fn a_marker_is_made_with_its_folder() {
+        let dir = std::env::temp_dir().join(format!("pane-taskbar-mark-{}", std::process::id()));
+        let marker = dir.join(HIDDEN_MARKER_FILE_NAME);
+
+        create_marker(&marker).unwrap();
+        create_marker(&marker).unwrap();
+
+        assert!(marker.exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_missing_or_broken_file_has_no_setting() {
         let dir = std::env::temp_dir().join(format!("pane-taskbar-bad-{}", std::process::id()));
-        let path = dir.join(FILE_NAME);
+        let path = dir.join(SETTING_FILE_NAME);
         assert_eq!(saved(&path), None);
 
         save(&path, 0).unwrap();
