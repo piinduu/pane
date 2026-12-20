@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { centredWithin, fitWithin, sidesFor } from './previews'
+import { centredWithin, fitWithin } from './previews'
 
 const BOX = { width: 184, height: 104 }
 
@@ -36,23 +36,5 @@ describe('centredWithin', () => {
 
   it('starts at the left edge when it is wider than the room', () => {
     expect(centredWithin(500, 1200, 0, 1000)).toBe(0)
-  })
-})
-
-describe('sidesFor', () => {
-  it('needs nothing for a panel inside the dock', () => {
-    expect(sidesFor(40, 200, 400, 12)).toBe(0)
-  })
-
-  it('reaches past the left side', () => {
-    expect(sidesFor(-100, 200, 400, 12)).toBe(112)
-  })
-
-  it('reaches past the right side', () => {
-    expect(sidesFor(300, 200, 400, 12)).toBe(112)
-  })
-
-  it('reaches as far as the side that needs more', () => {
-    expect(sidesFor(-50, 600, 400, 0)).toBe(150)
   })
 })

@@ -22,7 +22,7 @@ const props = defineProps<{
   tone: 'light' | 'dark' | null
   /** CSS pixels from the left of the dock. */
   left: number
-  /** Whether the window has grown to hold the previews where they are laid out. */
+  /** Whether the window shows the previews where they are laid out. */
   ready: boolean
 }>()
 
@@ -89,8 +89,7 @@ function thumbnailSize(preview: WindowPreview): Size {
   return fitWithin({ width: preview.width, height: preview.height }, BOX)
 }
 
-// Rust draws each window over its place, which moves with the window: it grows from the bottom,
-// and the page only lays out again once it has.
+// Rust draws each window over its place, which moves with the window if the screen changes.
 const viewport = ref(0)
 function onResize() {
   viewport.value++
@@ -179,7 +178,8 @@ function focus(preview: WindowPreview) {
 </template>
 
 <style scoped>
-/* Hidden until the window has room for the previews, or they would show cut off. */
+/* Hidden until the window shows them, or they would show cut off; then they fade in with the live
+   windows Rust draws over them. */
 .previews {
   display: flex;
   gap: var(--card-gap);
@@ -194,6 +194,19 @@ function focus(preview: WindowPreview) {
 
 .previews--ready {
   visibility: visible;
+  animation: previews-fade-in var(--dock-fade) ease-out;
+}
+
+@keyframes previews-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .previews--ready {
+    animation: none;
+  }
 }
 
 .previews--light {

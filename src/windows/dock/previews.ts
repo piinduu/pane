@@ -3,7 +3,7 @@ import type { PreviewPlace } from '@/bindings/PreviewPlace'
 import type { WindowPreview } from '@/bindings/WindowPreview'
 import type { Size } from '@/composables/useElementSize'
 
-/** Room the window keeps around the previews for their shadow, also their least distance from
+/** Room the window shows around the previews for their shadow, also their least distance from
     the edges of the screen. */
 export const PREVIEW_ROOM = 16
 
@@ -24,26 +24,17 @@ export function centredWithin(centre: number, width: number, min: number, max: n
   return Math.max(min, Math.min(centre - width / 2, max - width))
 }
 
-/**
- * How far the window must reach past each side of the dock, `dockWidth` wide, to hold the
- * previews from `left` to `left + width` with `room` around them. The window grows the same on
- * both sides.
- */
-export function sidesFor(left: number, width: number, dockWidth: number, room: number): number {
-  return Math.max(0, room - left, left + width + room - dockWidth)
-}
-
 export function listPreviews(id: string): Promise<WindowPreview[]> {
   return invoke<WindowPreview[]>('app_previews', { id })
 }
 
-// Windows draws the previews over the page from the corner of the window, so whatever moves that
-// corner hides them first: they would show displaced over the dock for a moment.
 let shown = false
 
+/** Draws the live windows at `places`; new ones fade in, unless motion is reduced. */
 export function showPreviews(places: PreviewPlace[]): void {
   shown = true
-  invoke('show_previews', { places }).catch((error: unknown) => {
+  const fade = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  invoke('show_previews', { places, fade }).catch((error: unknown) => {
     console.error('the previews could not be shown:', error)
   })
 }
