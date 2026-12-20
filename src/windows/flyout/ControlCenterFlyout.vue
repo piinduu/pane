@@ -9,6 +9,7 @@ import { setDarkMode, useAppearance } from '@/composables/useAppearance'
 import { networkText, useNetwork } from '@/composables/useNetwork'
 import { setRadio, useRadios } from '@/composables/useRadios'
 import { useVolume } from '@/composables/useVolume'
+import AudioOutputs from './AudioOutputs.vue'
 import { openFromFlyout } from './control'
 import { useWallpaperGlass } from './useWallpaperGlass'
 
@@ -134,9 +135,15 @@ function toggle(kind: RadioKind) {
       <span class="control-center__name">More settings</span>
     </button>
 
-    <div v-if="volume" class="control-center__tile control-center__sound">
-      <p class="control-center__name">Sound</p>
-      <VolumeControl />
+    <div
+      v-if="volume"
+      class="control-center__tile control-center__sound"
+      role="group"
+      aria-label="Sound"
+    >
+      <AudioOutputs panel="controlCenter">
+        <VolumeControl />
+      </AudioOutputs>
     </div>
   </section>
 </template>

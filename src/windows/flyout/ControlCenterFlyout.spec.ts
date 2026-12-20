@@ -25,6 +25,7 @@ vi.mock('@/composables/useVolume', () => ({
   useVolume: () => volume,
   setVolume: vi.fn(),
   setMuted: vi.fn(),
+  setAudioOutput: vi.fn(),
 }))
 vi.mock('@/composables/systemPage', () => ({
   openSystemPage: (page: string) => calls.push(`open ${page}`),
@@ -35,6 +36,7 @@ vi.mock('@tauri-apps/api/core', () => ({
     return Promise.resolve()
   },
 }))
+vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => {}) }))
 vi.mock('./useWallpaperGlass', () => ({
   useWallpaperGlass: () => ({ classes: ref([]), style: ref({}) }),
 }))
@@ -156,6 +158,12 @@ describe('ControlCenterFlyout', () => {
     await row(wrapper, 'More settings').trigger('click')
 
     expect(calls).toEqual(['open quickSettings', 'close_flyout'])
+  })
+
+  it('lists the outputs for the control center', () => {
+    const wrapper = mount(ControlCenterFlyout)
+
+    expect(wrapper.getComponent({ name: 'AudioOutputs' }).props('panel')).toBe('controlCenter')
   })
 
   it('leaves the sound out without an output device', async () => {

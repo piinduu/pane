@@ -47,6 +47,7 @@ pub fn run() {
             commands::close_flyout_and_hidden_icons,
             commands::dock_apps,
             commands::flyout_panel,
+            commands::grow_flyout,
             commands::glass_allowed,
             commands::launch_app,
             commands::media_action,

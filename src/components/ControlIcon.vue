@@ -1,5 +1,5 @@
 <script setup lang="ts">
-export type ControlIconName = 'wifi' | 'bluetooth' | 'moon' | 'more'
+export type ControlIconName = 'wifi' | 'bluetooth' | 'moon' | 'more' | 'chevron' | 'check'
 
 defineProps<{ name: ControlIconName }>()
 
@@ -11,6 +11,8 @@ const PATHS: Record<ControlIconName, string> = {
   moon: 'M19.5 14.5A7.5 7.5 0 1 1 9.5 4.5a6 6 0 0 0 10 10z',
   // Two sliders: the settings that Windows' own panel has and this one does not.
   more: 'M4 8h8M16 8h4M4 16h3M11 16h9M14 6v4M9 14v4',
+  chevron: 'M9 6l6 6-6 6',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
 }
 </script>
 

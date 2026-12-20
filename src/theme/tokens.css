@@ -37,6 +37,10 @@
   --control-tile: color-mix(in srgb, currentColor 10%, transparent);
   --control-tile-hover: color-mix(in srgb, currentColor 16%, transparent);
   --control-row-hover: color-mix(in srgb, currentColor 8%, transparent);
+  --flyout-row-radius: 6px;
+  /* The outputs a sound panel unfolds. The most is `MAX_GROWTH` in src-tauri/src/desktop/flyout.rs. */
+  --audio-output-row: 32px;
+  --audio-outputs-max-height: 400px;
   /* Windows' default accent until Rust reads the user's (AccentDark1 and AccentLight2). */
   --accent-on-light: rgb(0 95 184);
   --accent-on-dark: rgb(153 235 255);
