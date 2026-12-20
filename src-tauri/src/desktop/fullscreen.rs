@@ -4,21 +4,38 @@ use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE,
-    GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindow, IsWindowVisible,
-    IsZoomed, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_CAPTION,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_THICKFRAME,
+    EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZESTART,
+    GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsIconic,
+    IsWindow, IsWindowVisible, IsZoomed, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WS_CAPTION, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_THICKFRAME,
 };
 
 use super::monitor;
 use crate::services::window::{class_name, is_cloaked, process_of};
 
-#[derive(Clone, Copy)]
 struct FullscreenApp {
     window: HWND,
     monitor: HMONITOR,
-    hooks: [HWINEVENTHOOK; 2],
+    _hooks: Hooks,
 }
+
+struct Hooks(Vec<HWINEVENTHOOK>);
+
+impl Drop for Hooks {
+    fn drop(&mut self) {
+        self.0.iter().copied().for_each(unhook);
+    }
+}
+
+// One hook per event: the range from DESTROY to HIDE also takes in SHOW, which fires for every
+// tooltip and menu of the app and would wake Pane for nothing.
+const APP_EVENTS: [u32; 3] = [
+    EVENT_OBJECT_DESTROY,
+    EVENT_OBJECT_HIDE,
+    // A game that minimizes itself after losing focus to another monitor fires neither DESTROY nor
+    // HIDE, and by then the foreground has already moved on.
+    EVENT_SYSTEM_MINIMIZESTART,
+];
 
 thread_local! {
     static APPS: RefCell<Vec<FullscreenApp>> = const { RefCell::new(Vec::new()) };
@@ -38,9 +55,7 @@ pub fn unwatch() {
     if let Some(foreground) = FOREGROUND_HOOK.take() {
         unhook(foreground);
     }
-    for app in APPS.take() {
-        app.hooks.into_iter().for_each(unhook);
-    }
+    APPS.take();
 }
 
 /// The monitors a fullscreen app covers as of the last `refresh`.
@@ -72,36 +87,28 @@ pub fn refresh() -> Vec<HMONITOR> {
     })
 }
 
-// One hook per event: the range from DESTROY to HIDE also takes in SHOW, which fires for every
-// tooltip and menu of the app and would wake Pane for nothing.
 fn track(apps: &mut Vec<FullscreenApp>, window: HWND, monitor: HMONITOR) {
     // A process id of 0 means the window is already gone, and a hook on it would watch them all.
     let process = process_of(window);
     if process == 0 {
         return;
     }
-    let Some(destroy) = hook(EVENT_OBJECT_DESTROY, process) else {
-        return;
-    };
-    let Some(hide) = hook(EVENT_OBJECT_HIDE, process) else {
-        unhook(destroy);
-        return;
-    };
+    let mut hooks = Hooks(Vec::with_capacity(APP_EVENTS.len()));
+    for event in APP_EVENTS {
+        let Some(app_hook) = hook(event, process) else {
+            return;
+        };
+        hooks.0.push(app_hook);
+    }
     apps.push(FullscreenApp {
         window,
         monitor,
-        hooks: [destroy, hide],
+        _hooks: hooks,
     });
 }
 
 fn forget(apps: &mut Vec<FullscreenApp>, gone: impl Fn(&FullscreenApp) -> bool) {
-    apps.retain(|app| {
-        let keep = !gone(app);
-        if !keep {
-            app.hooks.into_iter().for_each(unhook);
-        }
-        keep
-    });
+    apps.retain(|app| !gone(app));
 }
 
 fn monitors(apps: &[FullscreenApp]) -> Vec<HMONITOR> {
