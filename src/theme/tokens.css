@@ -80,6 +80,7 @@
   --dock-separator-space: 2px;
   --dock-separator-opacity: 0.25;
   --dock-name-radius: 8px;
+  --dock-tile-radius: 12px;
   --dock-preview-radius: 14px;
   --dock-preview-card-radius: 10px;
   --dock-preview-close-radius: 6px;

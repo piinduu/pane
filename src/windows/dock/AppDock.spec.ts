@@ -57,6 +57,9 @@ const CODE: DockApp = {
 
 enableAutoUnmount(afterEach)
 
+type Wrapper = ReturnType<typeof mount>
+const appButtons = (wrapper: Wrapper) => wrapper.findAll('button[data-index]')
+
 describe('AppDock', () => {
   beforeEach(() => {
     apps.value = [EDGE, TERMINAL]
@@ -83,7 +86,7 @@ describe('AppDock', () => {
   it('shows every pinned app by name, in order', () => {
     const wrapper = mount(AppDock)
 
-    const buttons = wrapper.findAll('button')
+    const buttons = appButtons(wrapper)
     expect(buttons.map((button) => button.attributes('aria-label'))).toEqual([
       'Microsoft Edge',
       'Terminal',
@@ -99,20 +102,20 @@ describe('AppDock', () => {
   it('shows the initial of an app without an icon', () => {
     const wrapper = mount(AppDock)
 
-    expect(wrapper.findAll('button')[1]!.text()).toBe('T')
+    expect(appButtons(wrapper)[1]!.text()).toBe('T')
   })
 
   it('keeps an app that is pinned twice', () => {
     apps.value = [EDGE, EDGE]
     const wrapper = mount(AppDock)
 
-    expect(wrapper.findAll('button')).toHaveLength(2)
+    expect(appButtons(wrapper)).toHaveLength(2)
   })
 
   it('marks the apps that are running', () => {
     const wrapper = mount(AppDock)
 
-    const buttons = wrapper.findAll('button')
+    const buttons = appButtons(wrapper)
     expect(buttons[0]!.classes()).not.toContain('dock__app--running')
     expect(buttons[1]!.classes()).toContain('dock__app--running')
   })
@@ -123,6 +126,8 @@ describe('AppDock', () => {
 
     const items = wrapper.findAll('nav > *')
     expect(items.map((item) => item.attributes('role') ?? item.attributes('aria-label'))).toEqual([
+      'Start',
+      'separator',
       'Microsoft Edge',
       'Terminal',
       'separator',
@@ -130,23 +135,117 @@ describe('AppDock', () => {
     ])
   })
 
-  it('has no separator when every app is pinned', () => {
+  it('has only the separator after Start when every app is pinned', () => {
+    const wrapper = mount(AppDock)
+
+    expect(wrapper.findAll('[role="separator"]')).toHaveLength(1)
+  })
+
+  it('has only the separator after Start when no app is pinned', () => {
+    apps.value = [CODE]
+    const wrapper = mount(AppDock)
+
+    expect(wrapper.findAll('[role="separator"]')).toHaveLength(1)
+  })
+
+  it('opens Start from the button before the apps', async () => {
+    const wrapper = mount(AppDock)
+
+    await wrapper.get('button[aria-label="Start"]').trigger('click')
+
+    expect(invoke).toHaveBeenCalledWith('open_system_page', { page: 'start' })
+  })
+
+  it('names Start like an app when the mouse rests on it', async () => {
+    const wrapper = mount(AppDock)
+    const start = wrapper.get('button[aria-label="Start"]')
+
+    await start.trigger('pointerenter')
+    await flushPromises()
+
+    expect(wrapper.get('.dock__name').text()).toBe('Start')
+    expect(start.classes()).toContain('dock__app--lifted')
+  })
+
+  it('shows no previews for Start', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const wrapper = mount(AppDock)
+
+    await wrapper.get('button[aria-label="Start"]').trigger('pointerenter')
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    vi.useRealTimers()
+
+    expect(invoke).not.toHaveBeenCalledWith('app_previews', expect.anything())
+    expect(wrapper.find('.previews').exists()).toBe(false)
+  })
+
+  it('has no separator after Start when there is no app', () => {
+    apps.value = []
     const wrapper = mount(AppDock)
 
     expect(wrapper.find('[role="separator"]').exists()).toBe(false)
   })
 
-  it('has no separator when no app is pinned', () => {
-    apps.value = [CODE]
+  it('hides the name when Start opens over it, until the mouse leaves', async () => {
+    const wrapper = mount(AppDock)
+    const start = wrapper.get('button[aria-label="Start"]')
+    await start.trigger('pointerenter')
+    await flushPromises()
+
+    await start.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.dock__name').exists()).toBe(false)
+    expect(invoke).not.toHaveBeenCalledWith('set_dock_reach', { above: 0, sides: 0 })
+
+    await start.trigger('pointerleave')
+    await start.trigger('pointerenter')
+    await flushPromises()
+    expect(wrapper.get('.dock__name').text()).toBe('Start')
+  })
+
+  it('follows the mouse between Start and the apps', async () => {
     const wrapper = mount(AppDock)
 
-    expect(wrapper.find('[role="separator"]').exists()).toBe(false)
+    await wrapper.get('button[aria-label="Start"]').trigger('pointerenter')
+    await appButtons(wrapper)[1]!.trigger('pointerenter')
+    await flushPromises()
+    expect(wrapper.get('.dock__name').text()).toBe('Terminal')
+
+    await wrapper.get('button[aria-label="Start"]').trigger('pointerenter')
+    await flushPromises()
+    expect(wrapper.get('.dock__name').text()).toBe('Start')
+  })
+
+  it('keeps the name over its icon when an app before it closes', async () => {
+    const OTHER: DockApp = { ...CODE, id: 'C:\\Tools\\Other.exe', name: 'Other' }
+    // Each app 56 px further right than the one before; everything else as wide as the dock.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const index = this.dataset.index
+      const left = index === undefined ? 0 : 100 + 56 * Number(index)
+      const width = index === undefined ? 600 : 48
+      return { left, top: 0, width, height: 48, right: left + width, bottom: 48 } as DOMRect
+    })
+    apps.value = [EDGE, CODE, OTHER]
+    const wrapper = mount(AppDock)
+    await appButtons(wrapper)[2]!.trigger('pointerenter')
+    await flushPromises()
+    expect(wrapper.get<HTMLElement>('.dock__name').element.style.left).toBe('236px')
+
+    apps.value = [EDGE, OTHER]
+    await flushPromises()
+
+    expect(wrapper.get<HTMLElement>('.dock__name').element.style.left).toBe('180px')
+    vi.restoreAllMocks()
   })
 
   it('activates an app when it is clicked', async () => {
     const wrapper = mount(AppDock)
 
-    await wrapper.findAll('button')[1]!.trigger('click')
+    await appButtons(wrapper)[1]!.trigger('click')
 
     expect(activateApp).toHaveBeenCalledWith(TERMINAL.id)
     expect(launchApp).not.toHaveBeenCalled()
@@ -156,7 +255,7 @@ describe('AppDock', () => {
     apps.value = [EDGE, CODE]
     const wrapper = mount(AppDock)
 
-    await wrapper.findAll('button')[1]!.trigger('auxclick', { button: 1 })
+    await appButtons(wrapper)[1]!.trigger('auxclick', { button: 1 })
 
     expect(launchApp).toHaveBeenCalledWith(CODE.id)
     expect(activateApp).not.toHaveBeenCalled()
@@ -165,7 +264,7 @@ describe('AppDock', () => {
   it('ignores other extra buttons', async () => {
     const wrapper = mount(AppDock)
 
-    await wrapper.findAll('button')[0]!.trigger('auxclick', { button: 3 })
+    await appButtons(wrapper)[0]!.trigger('auxclick', { button: 3 })
 
     expect(launchApp).not.toHaveBeenCalled()
     expect(activateApp).not.toHaveBeenCalled()
@@ -221,17 +320,17 @@ describe('AppDock', () => {
   it('shows the name of the app under the mouse once the window has room above', async () => {
     const wrapper = mount(AppDock)
 
-    await wrapper.findAll('button')[1]!.trigger('pointerenter')
+    await appButtons(wrapper)[1]!.trigger('pointerenter')
     expect(invoke).toHaveBeenCalledWith('set_dock_reach', { above: 40, sides: 0 })
     await flushPromises()
 
     expect(wrapper.get('.dock__name').text()).toBe('Terminal')
-    expect(wrapper.findAll('button')[1]!.classes()).toContain('dock__app--lifted')
+    expect(appButtons(wrapper)[1]!.classes()).toContain('dock__app--lifted')
   })
 
   it('follows the mouse from one app to the next', async () => {
     const wrapper = mount(AppDock)
-    const buttons = wrapper.findAll('button')
+    const buttons = appButtons(wrapper)
 
     await buttons[0]!.trigger('pointerenter')
     await flushPromises()
@@ -244,7 +343,7 @@ describe('AppDock', () => {
 
   it('hides the name and gives the room back when the mouse leaves', async () => {
     const wrapper = mount(AppDock)
-    await wrapper.findAll('button')[0]!.trigger('pointerenter')
+    await appButtons(wrapper)[0]!.trigger('pointerenter')
     await flushPromises()
 
     await wrapper.get('nav').trigger('pointerleave')
@@ -257,7 +356,7 @@ describe('AppDock', () => {
   it('does not show a name if the mouse left before the window grew', async () => {
     const wrapper = mount(AppDock)
 
-    await wrapper.findAll('button')[0]!.trigger('pointerenter')
+    await appButtons(wrapper)[0]!.trigger('pointerenter')
     await wrapper.get('nav').trigger('pointerleave')
     await flushPromises()
 
@@ -268,9 +367,9 @@ describe('AppDock', () => {
     invoke.mockImplementation(() => new Promise<void>(() => {}))
     const wrapper = mount(AppDock)
 
-    await wrapper.findAll('button')[0]!.trigger('pointerenter')
+    await appButtons(wrapper)[0]!.trigger('pointerenter')
 
-    expect(wrapper.findAll('button')[0]!.classes()).toContain('dock__app--lifted')
+    expect(appButtons(wrapper)[0]!.classes()).toContain('dock__app--lifted')
     expect(wrapper.find('.dock__name').exists()).toBe(false)
   })
 
@@ -283,7 +382,7 @@ describe('AppDock', () => {
           })
         : Promise.resolve()) as never)
     const wrapper = mount(AppDock)
-    const button = wrapper.findAll('button')[0]!
+    const button = appButtons(wrapper)[0]!
 
     await button.trigger('pointerenter')
     await wrapper.get('nav').trigger('pointerleave')
@@ -301,7 +400,7 @@ describe('AppDock', () => {
 
   it('gives the room back when the page is hidden with the mouse over it', async () => {
     const wrapper = mount(AppDock)
-    await wrapper.findAll('button')[0]!.trigger('pointerenter')
+    await appButtons(wrapper)[0]!.trigger('pointerenter')
     await flushPromises()
 
     Object.defineProperty(document, 'hidden', { value: true, configurable: true })
@@ -336,7 +435,7 @@ describe('AppDock', () => {
 
     async function restOnTerminal() {
       const wrapper = mount(AppDock)
-      await wrapper.findAll('.dock__app')[1]!.trigger('pointerenter')
+      await appButtons(wrapper)[1]!.trigger('pointerenter')
       vi.advanceTimersByTime(500)
       await flushPromises()
       return wrapper
@@ -361,7 +460,7 @@ describe('AppDock', () => {
     it('does not wait for an app that is not running', async () => {
       const wrapper = mount(AppDock)
 
-      await wrapper.findAll('.dock__app')[0]!.trigger('pointerenter')
+      await appButtons(wrapper)[0]!.trigger('pointerenter')
       vi.advanceTimersByTime(1000)
       await flushPromises()
 
@@ -371,9 +470,9 @@ describe('AppDock', () => {
     it('does not show them if the mouse moves on before it rests', async () => {
       const wrapper = mount(AppDock)
 
-      await wrapper.findAll('.dock__app')[1]!.trigger('pointerenter')
+      await appButtons(wrapper)[1]!.trigger('pointerenter')
       vi.advanceTimersByTime(300)
-      await wrapper.findAll('.dock__app')[0]!.trigger('pointerenter')
+      await appButtons(wrapper)[0]!.trigger('pointerenter')
       vi.advanceTimersByTime(1000)
       await flushPromises()
 
@@ -466,7 +565,7 @@ describe('AppDock', () => {
       const wrapper = await restOnTerminal()
       const before = invoke.mock.calls.length
 
-      await wrapper.findAll('.dock__app')[2]!.trigger('pointerenter')
+      await appButtons(wrapper)[2]!.trigger('pointerenter')
       await flushPromises()
 
       const asked = (invoke.mock.calls.slice(before) as unknown as [string, unknown][])
@@ -474,6 +573,16 @@ describe('AppDock', () => {
         .map(([, room]) => room as { above: number })
       expect(asked.every((room) => room.above > 40)).toBe(true)
       expect(wrapper.find('.dock__name').exists()).toBe(false)
+    })
+
+    it('closes when the mouse moves to Start', async () => {
+      const wrapper = await restOnTerminal()
+
+      await wrapper.get('button[aria-label="Start"]').trigger('pointerenter')
+      await flushPromises()
+
+      expect(wrapper.find('.previews').exists()).toBe(false)
+      expect(wrapper.get('.dock__name').text()).toBe('Start')
     })
 
     it('closes when the app has no window left', async () => {
