@@ -13,6 +13,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::{panic, thread};
 
 use tauri::{AppHandle, Manager, WebviewWindow};
 use windows::Win32::Foundation::HWND;
@@ -57,6 +58,7 @@ thread_local! {
 pub fn setup(app: &AppHandle) {
     APP.get_or_init(|| app.clone());
     // First, so that the bars are placed against the hidden taskbar and not moved again.
+    restore_taskbar_on_panic();
     if let Some(dir) = state_dir(app) {
         taskbar::hide(&dir);
     }
@@ -114,6 +116,20 @@ pub fn teardown(app: &AppHandle) {
     }
 }
 
+// Without its taskbars and without Pane the user would be left with no way to switch apps until
+// Explorer or Pane restarts. Only the main thread's panic ends the app; another thread's does not.
+fn restore_taskbar_on_panic() {
+    let previous = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        previous(info);
+        if thread::current().name() == Some("main")
+            && let Some(dir) = APP.get().and_then(state_dir)
+        {
+            taskbar::restore(&dir);
+        }
+    }));
+}
+
 // Local, not roaming: what it keeps belongs to this machine.
 fn state_dir(app: &AppHandle) -> Option<PathBuf> {
     app.path()
@@ -160,7 +176,7 @@ fn sync_monitors() {
     on_fullscreen_changed();
 }
 
-// Every bar hears the shell restart; after the first one the taskbar is already hidden.
+// Every bar hears the shell restart; after the first one it changes nothing.
 fn rehide_taskbar() {
     if let Some(dir) = APP.get().and_then(state_dir) {
         taskbar::rehide(&dir);

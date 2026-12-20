@@ -213,8 +213,8 @@ fn place_at(window: HWND, anchor: Anchor, placed_for: Option<i32>) -> Result<i32
     Ok(width)
 }
 
-/// The `^` button leaves the focus on the taskbar, which would stay out over the dock while it is
-/// set to hide on its own. It goes to the app on top, or the desktop, as if the hidden icons had
+/// The `^` button leaves the focus on the taskbar, which Pane keeps hidden, so keys would go
+/// nowhere the user can see. It goes to the app on top, or the desktop, as if the hidden icons had
 /// closed on their own. Pane may hand it on: the click that closed them was its input.
 fn give_focus_back() {
     if unsafe { GetForegroundWindow() } != taskbar().unwrap_or_default() {
