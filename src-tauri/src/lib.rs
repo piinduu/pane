@@ -19,6 +19,7 @@ use services::system::GlassWatch;
 const APPEARANCE_EVENT: &str = "appearance-changed";
 const BATTERY_EVENT: &str = "battery-changed";
 const DOCK_APPS_EVENT: &str = "dock-apps-changed";
+const DOCK_WINDOWS_EVENT: &str = "dock-windows-changed";
 const GLASS_EVENT: &str = "glass-changed";
 const MEDIA_EVENT: &str = "media-changed";
 const NETWORK_EVENT: &str = "network-changed";
@@ -39,16 +40,20 @@ pub fn run() {
         .manage(desktop::Backdrops::default())
         .invoke_handler(tauri::generate_handler![
             commands::activate_app,
+            commands::app_previews,
             commands::appearance,
             commands::backdrop,
             commands::battery,
             commands::clock_format,
             commands::close_flyout,
             commands::close_flyout_and_hidden_icons,
+            commands::close_preview,
             commands::dock_apps,
             commands::flyout_panel,
+            commands::focus_preview,
             commands::grow_flyout,
             commands::glass_allowed,
+            commands::hide_previews,
             commands::launch_app,
             commands::media_action,
             commands::network,
@@ -57,11 +62,12 @@ pub fn run() {
             commands::radios,
             commands::set_audio_output,
             commands::set_dark_mode,
-            commands::set_dock_overhang,
+            commands::set_dock_reach,
             commands::set_dock_size,
             commands::set_muted,
             commands::set_radio,
             commands::set_volume,
+            commands::show_previews,
             commands::toggle_flyout,
             commands::toggle_hidden_icons,
             commands::volume
@@ -228,11 +234,22 @@ fn watch_apps(app: &AppHandle) {
         }
     };
     let emitter = app.clone();
-    match AppsWatch::start(path, dock::icon_size(app), move |apps| {
-        if let Err(error) = emitter.emit(DOCK_APPS_EVENT, apps) {
-            eprintln!("the dock apps could not be sent: {error}");
-        }
-    }) {
+    let windows_emitter = app.clone();
+    let started = AppsWatch::start(
+        path,
+        dock::icon_size(app),
+        move |apps| {
+            if let Err(error) = emitter.emit(DOCK_APPS_EVENT, apps) {
+                eprintln!("the dock apps could not be sent: {error}");
+            }
+        },
+        move || {
+            if let Err(error) = windows_emitter.emit(DOCK_WINDOWS_EVENT, ()) {
+                eprintln!("the change of app windows could not be sent: {error}");
+            }
+        },
+    );
+    match started {
         Ok(watch) => {
             app.manage(watch);
         }

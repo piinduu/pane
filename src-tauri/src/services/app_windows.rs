@@ -23,10 +23,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE,
     GetAncestor, GetForegroundWindow, GetMessageW, GetWindow, GetWindowLongPtrW, HSHELL_HIGHBIT,
     HSHELL_WINDOWACTIVATED, HSHELL_WINDOWCREATED, HSHELL_WINDOWDESTROYED, HSHELL_WINDOWREPLACED,
-    IsIconic, IsWindow, IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, RegisterClassW,
-    RegisterShellHookWindow, RegisterWindowMessageW, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow,
-    SetTimer, ShowWindowAsync, TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
-    WM_TIMER, WNDCLASSW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    IsIconic, IsWindow, IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, PostMessageW,
+    RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW, SC_CLOSE, SW_MINIMIZE,
+    SW_RESTORE, SetForegroundWindow, SetTimer, ShowWindowAsync, TranslateMessage,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_SYSCOMMAND, WM_TIMER, WNDCLASSW,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{BOOL, Error, PWSTR, Result, w};
 
@@ -138,6 +139,22 @@ pub fn bring_to_front(handle: isize) {
     // Async: a window that has stopped responding must not hold up the dock.
     if unsafe { IsIconic(window) }.as_bool() {
         let _ = unsafe { ShowWindowAsync(window, SW_RESTORE) };
+    }
+}
+
+/// Whether `handle` is a window the taskbar would show, and not one of Pane's.
+pub fn is_app_window_handle(handle: isize) -> bool {
+    let window = HWND(handle as *mut _);
+    unsafe { IsWindow(Some(window)) }.as_bool()
+        && is_shown(window, unsafe { GetCurrentProcessId() })
+}
+
+/// Asks the window to close, as its close button would. The app may still ask to save first.
+pub fn close(handle: isize) {
+    let window = HWND(handle as *mut _);
+    let close = WPARAM(SC_CLOSE as usize);
+    if let Err(error) = unsafe { PostMessageW(Some(window), WM_SYSCOMMAND, close, LPARAM(0)) } {
+        eprintln!("a window could not be asked to close: {error}");
     }
 }
 

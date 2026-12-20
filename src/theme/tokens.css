@@ -69,9 +69,10 @@
   /* MARGIN in `src-tauri/src/desktop/dock.rs`: the strip between the dock and the screen edge. */
   --dock-margin: 20px;
   --dock-shadow: 0 4px 20px -4px rgb(0 0 0 / 0.3);
-  /* The icon under the mouse rises by this much, and its name shows this far above the dock. */
+  /* The icon under the mouse rises by this much, and its name or previews show this far above
+     the dock. */
   --dock-lift: 6px;
-  --dock-name-gap: 12px;
+  --dock-label-gap: 12px;
   /* The mark under a running app and the line before the running apps that are not pinned, both
      in the colour of the dock's text. */
   --dock-dot-size: 4px;
@@ -79,11 +80,20 @@
   --dock-separator-space: 2px;
   --dock-separator-opacity: 0.25;
   --dock-name-radius: 8px;
-  --dock-name-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
-  --dock-light-name: rgb(250 250 250 / 0.92);
-  --dock-dark-name: rgb(32 32 34 / 0.88);
-  --dock-light-name-edge: 0 0 0 0.5px rgb(0 0 0 / 0.14);
-  --dock-dark-name-edge: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  --dock-preview-radius: 14px;
+  --dock-preview-card-radius: 10px;
+  --dock-preview-close-radius: 6px;
+  --dock-preview-hover: 10%;
+  /* The red and white of the close button of Windows' own previews. */
+  --dock-preview-close: #c42b1c;
+  --dock-preview-close-text: #fff;
+  /* What shows in the room above the dock, the name of an app and the previews of its windows.
+     There can be windows behind it, which the page cannot blur, so it is nearly opaque. */
+  --dock-label-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
+  --dock-light-label: rgb(250 250 250 / 0.92);
+  --dock-dark-label: rgb(32 32 34 / 0.88);
+  --dock-light-label-edge: 0 0 0 0.5px rgb(0 0 0 / 0.14);
+  --dock-dark-label-edge: inset 0 0 0 1px rgb(255 255 255 / 0.1);
 
   /* The dock's glass by how light the wallpaper behind it is: a tint, a sheen that fades
      downwards, a lit top edge and a hairline outside. */

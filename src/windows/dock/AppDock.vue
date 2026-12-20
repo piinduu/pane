@@ -1,17 +1,23 @@
 <script setup lang="ts">
 import { invoke } from '@tauri-apps/api/core'
-import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useBackdrop } from '@/composables/useBackdrop'
 import type { DockApp } from '@/bindings/DockApp'
 import { activateApp, launchApp, useDockApps } from '@/composables/useDockApps'
-import { useElementSize } from '@/composables/useElementSize'
+import { useElementSize, type Size } from '@/composables/useElementSize'
 import { useGlass } from '@/composables/useGlass'
 import { closeFlyoutAndHiddenIcons } from '@/windows/flyout/control'
+import DockPreviews from './DockPreviews.vue'
+import { centredWithin, hidePreviews, PREVIEW_ROOM, sidesFor } from './previews'
 
 /** CSS pixels the window reaches above the dock while a name shows. */
-const OVERHANG = 40
+const NAME_ROOM = 40
 /** Closest a name gets to the sides of the window, in CSS pixels. */
 const NAME_INSET = 4
+/** How long the mouse rests on a running app before the previews of its windows show. */
+const PREVIEW_DELAY_MS = 500
+/** Time to cross between an icon and its previews before they close. */
+const LEAVE_GRACE_MS = 300
 
 const apps = useDockApps()
 // Rust sends the pinned apps first, so the running apps that are not pinned start here.
@@ -28,6 +34,7 @@ const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.u
 // covers more of the screen than the dock and its shadow.
 watch(size, (size) => {
   if (size) {
+    hidePreviews()
     invoke('set_dock_size', { width: size.width, height: size.height }).catch((error: unknown) => {
       console.error('the dock size could not be sent:', error)
     })
@@ -43,51 +50,197 @@ function itemKey(app: DockApp, index: number): string {
 // Kept by key and not by position: the list changes on its own as apps open and close, and the
 // icon under the mouse must stay the same app.
 const hoveredKey = ref<string | null>(null)
-const hovered = computed(() => {
-  const index = apps.value?.findIndex((app, i) => itemKey(app, i) === hoveredKey.value) ?? -1
+function indexOf(key: string | null): number | null {
+  const index = apps.value?.findIndex((app, i) => itemKey(app, i) === key) ?? -1
   return index === -1 ? null : index
-})
-// Whether the window has grown above the dock. The name waits for it, or it would show cut off
-// by the top of the window for a moment.
-const raised = ref(false)
-const hoveredName = computed(() => {
-  const app = hovered.value === null ? undefined : apps.value?.[hovered.value]
-  return raised.value ? app?.name : undefined
-})
-
-// The room above the dock covers whatever is there, so the window only has it while a name shows.
-// Only the reply to the latest request counts: an older one is about a size the window has left.
-let latestRequest = 0
-watch(
-  () => hovered.value !== null,
-  (wanted) => {
-    const request = ++latestRequest
-    if (!wanted) {
-      raised.value = false
-      // An app that closed under the mouse must not take the hover back if it opens again.
-      hoveredKey.value = null
-    }
-    invoke('set_dock_overhang', { overhang: wanted ? OVERHANG : 0 })
-      .then(() => {
-        if (request === latestRequest) {
-          raised.value = wanted
-        }
-      })
-      .catch((error: unknown) => {
-        console.error('the dock could not change its room above:', error)
-      })
-  },
+}
+const hovered = computed(() => indexOf(hoveredKey.value))
+const hoveredApp = computed(() =>
+  hovered.value === null ? undefined : apps.value?.[hovered.value],
 )
 
-// A hidden page may never hear the mouse leave, and the window would come back with its room
-// above still covering the windows there.
-function forgetHoverWhenHidden() {
-  if (document.hidden) {
+// An app that closed under the mouse must not take the hover back if it opens again.
+watch(hovered, (index) => {
+  if (index === null) {
+    hoveredKey.value = null
+  }
+})
+
+// The previews of a running app's windows show once the mouse rests on it, and then follow the
+// mouse from one running app to the next at once.
+const previewKey = ref<string | null>(null)
+const previewIndex = computed(() => indexOf(previewKey.value))
+const previewApp = computed(() =>
+  previewIndex.value === null ? undefined : apps.value?.[previewIndex.value],
+)
+let previewTimer: ReturnType<typeof setTimeout> | undefined
+watch(hoveredKey, (key) => {
+  clearTimeout(previewTimer)
+  if (key === null || !hoveredApp.value?.running) {
+    closePreviews()
+  } else if (previewKey.value !== null) {
+    previewKey.value = key
+  } else {
+    previewTimer = setTimeout(() => (previewKey.value = key), PREVIEW_DELAY_MS)
+  }
+})
+
+// Moving from an icon to its previews leaves the dock for a moment.
+let leaveTimer: ReturnType<typeof setTimeout> | undefined
+let overPreviews = false
+function leave() {
+  clearTimeout(leaveTimer)
+  if (previewKey.value === null) {
+    hoveredKey.value = null
+  } else {
+    leaveTimer = setTimeout(() => (hoveredKey.value = null), LEAVE_GRACE_MS)
+  }
+}
+function stay() {
+  clearTimeout(leaveTimer)
+}
+function enterPreviews() {
+  overPreviews = true
+  stay()
+}
+function leavePreviews() {
+  overPreviews = false
+  leave()
+}
+
+const previewSize = shallowRef<Size | null>(null)
+const previewLayout = shallowRef<{ left: number; above: number } | null>(null)
+
+function closePreviews() {
+  clearTimeout(previewTimer)
+  previewKey.value = null
+  previewSize.value = null
+  previewLayout.value = null
+  // Previews that go from under the mouse never hear it leave.
+  if (overPreviews) {
+    overPreviews = false
     hoveredKey.value = null
   }
 }
-onMounted(() => document.addEventListener('visibilitychange', forgetHoverWhenHidden))
-onUnmounted(() => document.removeEventListener('visibilitychange', forgetHoverWhenHidden))
+
+function activate(app: DockApp) {
+  closePreviews()
+  activateApp(app.id)
+}
+
+function onPreviewSize(size: Size | null) {
+  if (size === null) {
+    closePreviews()
+  } else {
+    previewSize.value = size
+  }
+}
+
+const previews = useTemplateRef<{ $el: unknown }>('previews')
+
+// Centred over its icon but kept on the screen, which the window can widen to on both sides.
+// Measured before the window is asked to grow, so that it grows once and to the right size.
+watch(
+  [previewSize, previewIndex, size],
+  () => {
+    const element = previews.value?.$el
+    const button = buttonAt(previewIndex.value)
+    if (!(element instanceof HTMLElement) || !button || !frame.value || !previewSize.value) {
+      return
+    }
+    const bounds = frame.value.getBoundingClientRect()
+    const icon = button.getBoundingClientRect()
+    const aside = (window.screen.width - bounds.width) / 2
+    previewLayout.value = {
+      left: centredWithin(
+        icon.left - bounds.left + icon.width / 2,
+        previewSize.value.width,
+        PREVIEW_ROOM - aside,
+        bounds.width + aside - PREVIEW_ROOM,
+      ),
+      above: bounds.top - element.getBoundingClientRect().top + PREVIEW_ROOM,
+    }
+  },
+  { flush: 'post' },
+)
+
+interface Room {
+  for: 'none' | 'name' | 'previews'
+  above: number
+  sides: number
+}
+
+// The room past the dock covers whatever is there, so the window only has it while the page
+// shows something in it. While previews are laid out it keeps the room it had, so it does not
+// shrink in between: from the name to the previews, or from one app's previews to the next.
+const NO_ROOM: Room = { for: 'none', above: 0, sides: 0 }
+const wantedRoom = computed<Room>((previous = NO_ROOM) => {
+  if (previewKey.value !== null) {
+    if (!previewLayout.value || !previewSize.value || !size.value) {
+      return { ...previous, for: 'none' }
+    }
+    const { left, above } = previewLayout.value
+    return {
+      for: 'previews',
+      above: Math.ceil(above),
+      sides: Math.ceil(sidesFor(left, previewSize.value.width, size.value.width, PREVIEW_ROOM)),
+    }
+  }
+  return hovered.value === null ? NO_ROOM : { for: 'name', above: NAME_ROOM, sides: 0 }
+})
+const roomKey = (room: Room) => `${room.for}:${room.above}:${room.sides}`
+const sizeKey = (room: Room) => `${room.above}:${room.sides}`
+
+// What the window has grown to. What shows in the room waits for it, or it would show cut off by
+// the edges of the window for a moment. Only the reply to the latest request counts: an older one
+// is about a size the window has left.
+const grantedRoom = ref('')
+let latestRequest = 0
+watch(
+  () => roomKey(wantedRoom.value),
+  (key, before) => {
+    const room = wantedRoom.value
+    if (before !== undefined && sizeKey(room) === before.slice(before.indexOf(':') + 1)) {
+      grantedRoom.value = key
+      return
+    }
+    const request = ++latestRequest
+    hidePreviews()
+    invoke('set_dock_reach', { above: room.above, sides: room.sides })
+      .then(() => {
+        if (request === latestRequest) {
+          grantedRoom.value = roomKey(room)
+        }
+      })
+      .catch((error: unknown) => {
+        console.error('the dock could not change its room around it:', error)
+      })
+  },
+)
+const granted = (kind: Room['for']) =>
+  wantedRoom.value.for === kind && grantedRoom.value === roomKey(wantedRoom.value)
+
+const hoveredName = computed(() => (granted('name') ? hoveredApp.value?.name : undefined))
+const previewsReady = computed(() => granted('previews'))
+
+// A hidden page may never hear the mouse leave, and the window would come back with its room
+// still covering the windows there.
+function forgetHoverWhenHidden() {
+  if (document.hidden) {
+    closePreviews()
+    hoveredKey.value = null
+  }
+}
+onMounted(() => {
+  document.addEventListener('visibilitychange', forgetHoverWhenHidden)
+  // Thumbnails Rust kept from before a reload of the page would show over it.
+  hidePreviews(true)
+})
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', forgetHoverWhenHidden)
+  clearTimeout(previewTimer)
+  clearTimeout(leaveTimer)
+})
 
 const nameTag = useTemplateRef<HTMLElement>('nameTag')
 const nameLeft = ref(0)
@@ -97,11 +250,7 @@ const nameLeft = ref(0)
 watch(
   [hoveredName, hovered],
   () => {
-    // Refs collected in a v-for keep no order, so the button is looked up by position.
-    const button =
-      hovered.value === null
-        ? undefined
-        : frame.value?.querySelectorAll<HTMLElement>('.dock__app')[hovered.value]
+    const button = buttonAt(hovered.value)
     if (!button || !nameTag.value || !frame.value) {
       return
     }
@@ -114,6 +263,13 @@ watch(
   },
   { flush: 'post' },
 )
+
+// Refs collected in a v-for keep no order, so a button is looked up by position.
+function buttonAt(index: number | null): HTMLElement | undefined {
+  return index === null
+    ? undefined
+    : frame.value?.querySelectorAll<HTMLElement>('.dock__app')[index]
+}
 </script>
 
 <template>
@@ -132,12 +288,30 @@ watch(
     >
       {{ hoveredName }}
     </span>
+    <DockPreviews
+      v-if="previewApp && previewKey"
+      :id="previewApp.id"
+      ref="previews"
+      :key="previewKey"
+      class="dock__previews"
+      :left="previewLayout?.left ?? 0"
+      :name="previewApp.name"
+      :icon="previewApp.icon"
+      :tone="glass?.tone ?? null"
+      :ready="previewsReady"
+      @size="onPreviewSize"
+      @done="closePreviews"
+      @pointerenter="enterPreviews"
+      @pointerleave="leavePreviews"
+      @pointerdown="closeFlyoutAndHiddenIcons"
+    />
     <nav
       class="dock"
       :style="style"
       aria-label="Dock"
       @pointerdown="closeFlyoutAndHiddenIcons"
-      @pointerleave="hoveredKey = null"
+      @pointerenter="stay"
+      @pointerleave="leave"
     >
       <template v-for="(app, index) in apps" :key="itemKey(app, index)">
         <span
@@ -152,7 +326,7 @@ watch(
           type="button"
           :aria-label="app.name"
           @pointerenter="hoveredKey = itemKey(app, index)"
-          @click="activateApp(app.id)"
+          @click="activate(app)"
           @mousedown.middle.prevent
           @auxclick.middle="launchApp(app.id)"
         >
@@ -174,7 +348,9 @@ watch(
    `src-tauri/src/desktop/dock.rs`. */
 .frame {
   position: fixed;
-  left: 0;
+  /* Centred, so that the dock stays put when the window widens on both sides. */
+  left: 50%;
+  transform: translateX(-50%);
   bottom: var(--dock-margin);
   width: max-content;
   padding: var(--dock-room-top) var(--dock-room-x) 0;
@@ -335,18 +511,23 @@ watch(
   font-weight: 600;
 }
 
+.dock__previews {
+  position: absolute;
+  bottom: calc(100% - var(--dock-room-top) + var(--dock-label-gap));
+}
+
 /* Above the dock there can be windows, which the page cannot blur, so the name is nearly
    opaque. It still takes the dock's tone. */
 .dock__name {
   position: absolute;
-  bottom: calc(100% - var(--dock-room-top) + var(--dock-name-gap));
+  bottom: calc(100% - var(--dock-room-top) + var(--dock-label-gap));
   overflow: hidden;
   padding: 4px 10px;
   border-radius: var(--dock-name-radius);
   background: var(--glass-solid);
   box-shadow:
     inset 0 0 0 1px var(--glass-border),
-    var(--dock-name-shadow);
+    var(--dock-label-shadow);
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 12px;
@@ -354,12 +535,12 @@ watch(
 }
 
 .frame--light .dock__name {
-  background: var(--dock-light-name);
-  box-shadow: var(--dock-light-name-edge), var(--dock-name-shadow);
+  background: var(--dock-light-label);
+  box-shadow: var(--dock-light-label-edge), var(--dock-label-shadow);
 }
 
 .frame--dark .dock__name {
-  background: var(--dock-dark-name);
-  box-shadow: var(--dock-dark-name-edge), var(--dock-name-shadow);
+  background: var(--dock-dark-label);
+  box-shadow: var(--dock-dark-label-edge), var(--dock-label-shadow);
 }
 </style>
