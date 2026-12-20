@@ -3,15 +3,17 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, WebviewWindow};
 use ts_rs::TS;
 use windows::Win32::Foundation::{HWND, RECT, SIZE};
 use windows::Win32::Graphics::Dwm::{
-    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE, DWM_TNP_VISIBLE,
-    DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail,
+    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE,
+    DWM_TNP_VISIBLE, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail,
     DwmUpdateThumbnailProperties,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic};
@@ -23,6 +25,16 @@ use crate::services::window::{title, visible_rect, visible_size};
 
 type WindowHandle = isize;
 type Thumbnail = isize;
+
+/// How long a new preview takes to fade in, as the page's cards do (`--dock-fade`), in steps.
+const FADE: Duration = Duration::from_millis(120);
+const FADE_STEPS: u8 = 8;
+
+#[derive(Clone, Copy)]
+struct Drawn {
+    thumbnail: Thumbnail,
+    opacity: u8,
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[ts(export)]
@@ -54,8 +66,11 @@ static LISTED: Mutex<Vec<WindowHandle>> = Mutex::new(Vec::new());
 
 // DWM ties a thumbnail to the thread that made it, and the dock's commands run on the main thread.
 thread_local! {
-    static SHOWN: RefCell<HashMap<WindowHandle, Thumbnail>> = RefCell::new(HashMap::new());
+    static SHOWN: RefCell<HashMap<WindowHandle, Drawn>> = RefCell::new(HashMap::new());
 }
+
+/// The fade running now: one that sees another start stops.
+static FADING: AtomicU64 = AtomicU64::new(0);
 
 /// The windows of the dock app `id`, the one used last first. Reads every window, so it must not
 /// run on the main thread.
@@ -69,8 +84,9 @@ pub fn list(app: &AppHandle, id: &str) -> Vec<WindowPreview> {
     handles.into_iter().filter_map(preview).collect()
 }
 
-/// Draws each window at its place in the dock's window, and stops drawing any other.
-pub fn show(dock: &WebviewWindow, places: &[PreviewPlace]) -> tauri::Result<()> {
+/// Draws each window at its place in the dock's window, and stops drawing any other. New ones
+/// `fade` in.
+pub fn show(dock: &WebviewWindow, places: &[PreviewPlace], fade: bool) -> tauri::Result<()> {
     let destination = dock.hwnd()?;
     let scale = dock.scale_factor()?;
     let wanted: HashMap<WindowHandle, &PreviewPlace> = places
@@ -78,35 +94,84 @@ pub fn show(dock: &WebviewWindow, places: &[PreviewPlace]) -> tauri::Result<()> 
         .filter(|place| is_valid(place) && is_listed(place.window))
         .map(|place| (place.window, place))
         .collect();
-    SHOWN.with_borrow_mut(|shown| {
-        shown.retain(|window, &mut thumbnail| {
+    let opacity = if fade { 0 } else { u8::MAX };
+    let fading = SHOWN.with_borrow_mut(|shown| {
+        shown.retain(|window, drawn| {
             let kept = wanted.contains_key(window);
             if !kept {
-                unregister(thumbnail);
+                unregister(drawn.thumbnail);
             }
             kept
         });
         for (&window, place) in &wanted {
-            let thumbnail = match shown.get(&window) {
-                Some(&thumbnail) => thumbnail,
+            let drawn = match shown.get(&window) {
+                Some(&drawn) => drawn,
                 None => match unsafe { DwmRegisterThumbnail(destination, hwnd(window)) } {
-                    Ok(thumbnail) => *shown.entry(window).or_insert(thumbnail),
+                    Ok(thumbnail) => *shown.entry(window).or_insert(Drawn { thumbnail, opacity }),
                     Err(error) => {
                         eprintln!("a window preview could not be made: {error}");
                         continue;
                     }
                 },
             };
-            if let Err(error) = place_thumbnail(thumbnail, window, place, scale) {
+            if let Err(error) = place_thumbnail(drawn, window, place, scale) {
                 eprintln!("a window preview could not be placed: {error}");
             }
         }
+        shown.values().any(|drawn| drawn.opacity < u8::MAX)
     });
+    if fading {
+        fade_in(dock.app_handle().clone());
+    }
     Ok(())
 }
 
 pub fn hide() {
-    SHOWN.take().into_values().for_each(unregister);
+    FADING.fetch_add(1, Ordering::Relaxed);
+    SHOWN
+        .take()
+        .into_values()
+        .for_each(|drawn| unregister(drawn.thumbnail));
+}
+
+/// Raises every preview still fading in, a step at a time, on the main thread that owns them.
+fn fade_in(app: AppHandle) {
+    let run = FADING.fetch_add(1, Ordering::Relaxed) + 1;
+    std::thread::spawn(move || {
+        for step in 1..=FADE_STEPS {
+            std::thread::sleep(FADE / u32::from(FADE_STEPS));
+            if FADING.load(Ordering::Relaxed) != run {
+                return;
+            }
+            let opacity = (u32::from(u8::MAX) * u32::from(step) / u32::from(FADE_STEPS)) as u8;
+            let raised = app.run_on_main_thread(move || raise(run, opacity));
+            if raised.is_err() {
+                return;
+            }
+        }
+    });
+}
+
+fn raise(run: u64, opacity: u8) {
+    // A step queued before a newer fade or a hide started.
+    if FADING.load(Ordering::Relaxed) != run {
+        return;
+    }
+    SHOWN.with_borrow_mut(|shown| {
+        for drawn in shown.values_mut().filter(|drawn| drawn.opacity < opacity) {
+            drawn.opacity = opacity;
+            let properties = DWM_THUMBNAIL_PROPERTIES {
+                dwFlags: DWM_TNP_OPACITY,
+                opacity,
+                ..Default::default()
+            };
+            if let Err(error) =
+                unsafe { DwmUpdateThumbnailProperties(drawn.thumbnail, &properties) }
+            {
+                eprintln!("a window preview could not fade in: {error}");
+            }
+        }
+    });
 }
 
 /// Brings the window to the front, restoring it if it is minimized.
@@ -152,15 +217,17 @@ fn preview(handle: WindowHandle) -> Option<WindowPreview> {
 }
 
 fn place_thumbnail(
-    thumbnail: Thumbnail,
+    drawn: Drawn,
     window: WindowHandle,
     place: &PreviewPlace,
     scale: f64,
 ) -> windows::core::Result<()> {
+    let thumbnail = drawn.thumbnail;
     let mut properties = DWM_THUMBNAIL_PROPERTIES {
-        dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE,
+        dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY,
         rcDestination: destination(place, scale),
         fVisible: true.into(),
+        opacity: drawn.opacity,
         ..Default::default()
     };
     // Without it the preview has a transparent margin where the invisible resize borders are.

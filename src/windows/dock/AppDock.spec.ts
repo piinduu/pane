@@ -1,6 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref, shallowRef } from 'vue'
+import { ref, shallowRef, nextTick } from 'vue'
 import type { BackdropImage } from '@/bindings/BackdropImage'
 import type { DockApp } from '@/bindings/DockApp'
 import type { WindowPreview } from '@/bindings/WindowPreview'
@@ -58,9 +58,13 @@ const CODE: DockApp = {
 enableAutoUnmount(afterEach)
 
 type Wrapper = ReturnType<typeof mount>
-// The room for a name, which the window always keeps: clipped away, or shown.
-const CLIPPED = { above: 40, sides: 0, clipped: true }
-const SHOWN = { above: 40, sides: 0, clipped: false }
+/** How many areas past the dock the page showed, each time it changed them. */
+function shownCounts(): number[] {
+  return (invoke.mock.calls as unknown as [string, { areas: unknown[] }][])
+    .filter(([command]) => command === 'set_dock_shown')
+    .map(([, { areas }]) => areas.length)
+}
+const lastShown = () => shownCounts().at(-1)
 
 const appButtons = (wrapper: Wrapper) => wrapper.findAll('button[data-index]')
 
@@ -202,8 +206,8 @@ describe('AppDock', () => {
     await flushPromises()
 
     expect(wrapper.find('.dock__name').exists()).toBe(false)
-    // Its room no longer covers Start, which opens there, and the window keeps its size.
-    expect(invoke).toHaveBeenCalledWith('set_dock_reach', CLIPPED)
+    // Nothing past the dock covers Start, which opens there.
+    expect(lastShown()).toBe(0)
 
     await start.trigger('pointerleave')
     await start.trigger('pointerenter')
@@ -323,15 +327,14 @@ describe('AppDock', () => {
     expect(wrapper.classes()).not.toContain('frame--glass')
   })
 
-  it('shows the name of the app under the mouse once the window has room above', async () => {
+  it('shows the name of the app under the mouse, and the window shows it', async () => {
     const wrapper = mount(AppDock)
 
     await appButtons(wrapper)[1]!.trigger('pointerenter')
-    expect(invoke).toHaveBeenCalledWith('set_dock_reach', SHOWN)
-    await flushPromises()
 
     expect(wrapper.get('.dock__name').text()).toBe('Terminal')
     expect(appButtons(wrapper)[1]!.classes()).toContain('dock__app--lifted')
+    expect(lastShown()).toBe(1)
   })
 
   it('follows the mouse from one app to the next', async () => {
@@ -345,17 +348,17 @@ describe('AppDock', () => {
     await buttons[1]!.trigger('pointerenter')
 
     expect(wrapper.get('.dock__name').text()).toBe('Terminal')
-    const calls = invoke.mock.calls as unknown as [string][]
-    expect(calls.filter(([command]) => command === 'set_dock_reach')).toHaveLength(1)
+    expect(lastShown()).toBe(1)
   })
 
-  it('asks for the clipped room for a name as soon as it mounts', () => {
+  it('shows nothing past the dock as soon as it mounts', async () => {
     mount(AppDock)
+    await nextTick()
 
-    expect(invoke).toHaveBeenCalledWith('set_dock_reach', CLIPPED)
+    expect(invoke).toHaveBeenCalledWith('set_dock_shown', { areas: [] })
   })
 
-  it('never resizes the window as the mouse comes and goes over the dock', async () => {
+  it('only changes what the window shows as the mouse comes and goes over the dock', async () => {
     const wrapper = mount(AppDock)
     const buttons = appButtons(wrapper)
 
@@ -365,13 +368,10 @@ describe('AppDock', () => {
     await buttons[1]!.trigger('pointerenter')
     await flushPromises()
 
-    const rooms = (invoke.mock.calls as unknown as [string, typeof SHOWN][])
-      .filter(([command]) => command === 'set_dock_reach')
-      .map(([, room]) => room)
-    expect(rooms).toEqual([CLIPPED, SHOWN, CLIPPED, SHOWN])
+    expect(shownCounts()).toEqual([0, 1, 0, 1])
   })
 
-  it('hides the name and clips the room away when the mouse leaves', async () => {
+  it('hides the name and shows nothing past the dock when the mouse leaves', async () => {
     const wrapper = mount(AppDock)
     await appButtons(wrapper)[0]!.trigger('pointerenter')
     await flushPromises()
@@ -380,10 +380,10 @@ describe('AppDock', () => {
     await flushPromises()
 
     expect(wrapper.find('.dock__name').exists()).toBe(false)
-    expect(invoke).toHaveBeenLastCalledWith('set_dock_reach', CLIPPED)
+    expect(lastShown()).toBe(0)
   })
 
-  it('does not show a name if the mouse left before the window grew', async () => {
+  it('does not keep a name once the mouse has left', async () => {
     const wrapper = mount(AppDock)
 
     await appButtons(wrapper)[0]!.trigger('pointerenter')
@@ -393,43 +393,17 @@ describe('AppDock', () => {
     expect(wrapper.find('.dock__name').exists()).toBe(false)
   })
 
-  it('lifts the icon under the mouse without waiting for Rust', async () => {
+  it('lifts and names the icon under the mouse without waiting for Rust', async () => {
     invoke.mockImplementation(() => new Promise<void>(() => {}))
     const wrapper = mount(AppDock)
 
     await appButtons(wrapper)[0]!.trigger('pointerenter')
 
     expect(appButtons(wrapper)[0]!.classes()).toContain('dock__app--lifted')
-    expect(wrapper.find('.dock__name').exists()).toBe(false)
-  })
-
-  it('waits for the reply to its latest request before showing a name', async () => {
-    const replies: (() => void)[] = []
-    invoke.mockImplementation(((command: string) =>
-      command === 'set_dock_reach'
-        ? new Promise<void>((resolve) => {
-            replies.push(resolve)
-          })
-        : Promise.resolve()) as never)
-    const wrapper = mount(AppDock)
-    const button = appButtons(wrapper)[0]!
-
-    await button.trigger('pointerenter')
-    await wrapper.get('nav').trigger('pointerleave')
-    await button.trigger('pointerenter')
-    // The replies to the first requests: the room may be clipped again by now.
-    replies[0]!()
-    replies[1]!()
-    replies[2]!()
-    await flushPromises()
-    expect(wrapper.find('.dock__name').exists()).toBe(false)
-
-    replies[3]!()
-    await flushPromises()
     expect(wrapper.get('.dock__name').text()).toBe('Microsoft Edge')
   })
 
-  it('clips the room away when the page is hidden with the mouse over it', async () => {
+  it('shows nothing past the dock when the page is hidden with the mouse over it', async () => {
     const wrapper = mount(AppDock)
     await appButtons(wrapper)[0]!.trigger('pointerenter')
     await flushPromises()
@@ -440,7 +414,7 @@ describe('AppDock', () => {
     Object.defineProperty(document, 'hidden', { value: false, configurable: true })
 
     expect(wrapper.find('.dock__name').exists()).toBe(false)
-    expect(invoke).toHaveBeenLastCalledWith('set_dock_reach', CLIPPED)
+    expect(lastShown()).toBe(0)
     wrapper.unmount()
   })
 
@@ -455,6 +429,7 @@ describe('AppDock', () => {
 
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      vi.stubGlobal('matchMedia', () => ({ matches: false }))
       size.value = { width: 300, height: 80 }
       invoke.mockImplementation(((command: string) =>
         Promise.resolve(command === 'app_previews' ? [PREVIEW] : undefined)) as never)
@@ -462,6 +437,7 @@ describe('AppDock', () => {
 
     afterEach(() => {
       vi.useRealTimers()
+      vi.unstubAllGlobals()
     })
 
     async function restOnTerminal() {
@@ -477,13 +453,11 @@ describe('AppDock', () => {
 
       expect(invoke).toHaveBeenCalledWith('app_previews', { id: TERMINAL.id })
       expect(wrapper.get('.preview__title').text()).toBe('pane — PowerShell')
-      expect(invoke).toHaveBeenCalledWith(
-        'set_dock_reach',
-        expect.objectContaining({ above: expect.any(Number) as number }),
-      )
+      expect(lastShown()).toBe(1)
       expect(wrapper.find('.previews--ready').exists()).toBe(true)
       expect(invoke).toHaveBeenCalledWith('show_previews', {
         places: [expect.objectContaining({ window: 42 })],
+        fade: true,
       })
       expect(wrapper.find('.dock__name').exists()).toBe(false)
     })
@@ -550,16 +524,8 @@ describe('AppDock', () => {
       await flushPromises()
 
       expect(wrapper.find('.previews').exists()).toBe(false)
-      // Before the window shrinks and is clipped, or they would show over the dock for a moment.
-      const calls = invoke.mock.calls as unknown as [string, unknown][]
-      const shrink = calls
-        .map(([command, args]) => `${command}:${JSON.stringify(args)}`)
-        .lastIndexOf(`set_dock_reach:${JSON.stringify(CLIPPED)}`)
-      const shown = calls.map(([command]) => command).lastIndexOf('show_previews')
-      const hidden = calls.findIndex(([command], i) => command === 'hide_previews' && i > shown)
-      expect(shrink).toBeGreaterThan(-1)
-      expect(hidden).toBeGreaterThan(-1)
-      expect(hidden).toBeLessThan(shrink)
+      expect(invoke).toHaveBeenCalledWith('hide_previews')
+      expect(lastShown()).toBe(0)
     })
 
     it('reads the windows again when one opens or closes', async () => {
@@ -587,22 +553,37 @@ describe('AppDock', () => {
       await flushPromises()
 
       expect(wrapper.find('.dock__app--lifted').exists()).toBe(false)
-      expect(invoke).toHaveBeenLastCalledWith('set_dock_reach', CLIPPED)
+      expect(lastShown()).toBe(0)
     })
 
-    it('keeps the window grown while it moves to the next running app', async () => {
+    it('moves straight to the next running app, with no name in between', async () => {
       apps.value = [EDGE, TERMINAL, CODE]
       const wrapper = await restOnTerminal()
-      const before = invoke.mock.calls.length
 
       await appButtons(wrapper)[2]!.trigger('pointerenter')
       await flushPromises()
 
-      const asked = (invoke.mock.calls.slice(before) as unknown as [string, unknown][])
-        .filter(([command]) => command === 'set_dock_reach')
-        .map(([, room]) => room as { above: number })
-      expect(asked.every((room) => room.above > 40)).toBe(true)
+      expect(invoke).toHaveBeenCalledWith('app_previews', { id: CODE.id })
       expect(wrapper.find('.dock__name').exists()).toBe(false)
+    })
+
+    it('shows the previews only once the window shows them', async () => {
+      let reply: (() => void) | undefined
+      invoke.mockImplementation(((command: string, args: { areas?: unknown[] }) => {
+        if (command === 'set_dock_shown' && args.areas?.length) {
+          return new Promise<void>((resolve) => (reply = resolve))
+        }
+        return Promise.resolve(command === 'app_previews' ? [PREVIEW] : undefined)
+      }) as never)
+      const wrapper = await restOnTerminal()
+
+      expect(wrapper.find('.previews').exists()).toBe(true)
+      expect(wrapper.find('.previews--ready').exists()).toBe(false)
+      expect(invoke).not.toHaveBeenCalledWith('show_previews', expect.anything())
+
+      reply?.()
+      await flushPromises()
+      expect(wrapper.find('.previews--ready').exists()).toBe(true)
     })
 
     it('closes when the mouse moves to Start', async () => {

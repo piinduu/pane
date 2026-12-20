@@ -1,12 +1,14 @@
 //! The dock: the pinned apps in a bar at the bottom of the primary monitor. Like the menu bars it
 //! reserves its band of the screen, so maximised windows end above it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
+use serde::Deserialize;
 use tauri::{AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize};
-use windows::Win32::Foundation::HWND;
+use ts_rs::TS;
+use windows::Win32::Foundation::{HWND, RECT};
 
-use super::appbar::{self, Edge, Placement, Reach};
+use super::appbar::{self, Edge, MAX_SHOWN, Placement, Reach};
 use super::monitor;
 use crate::services::apps::AppsWatch;
 
@@ -18,15 +20,26 @@ const ICON_SIZE: f64 = 48.0;
 /// Logical pixels between the dock and the bottom of the monitor, like the gap under the macOS
 /// dock. The page keeps this strip transparent (`--dock-margin` in `src/theme/tokens.css`).
 const MARGIN: f64 = 20.0;
-/// Logical pixels. More than the previews of an app's windows ever need above the dock.
-const MAX_ABOVE: f64 = 400.0;
+/// Logical pixels the window reaches above the dock, more than the previews of an app's windows
+/// ever need. It also reaches across the whole monitor, so that it never resizes as names and
+/// previews come and go: a WebView resized under a still mouse hears it leave and enter again.
+const ABOVE: f64 = 400.0;
+
+/// Something the page shows past the dock, in CSS pixels from the top left of the window.
+#[derive(Clone, Copy, Debug, Deserialize, TS)]
+#[ts(export)]
+pub struct ShownArea {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+}
 
 thread_local! {
     /// Size of the dock as the page laid it out, in CSS pixels. Unknown until the page says.
     static LAID_OUT: Cell<Option<(f64, f64)>> = const { Cell::new(None) };
-    /// CSS pixels the window reaches above the dock and on each side, and whether that room is
-    /// clipped away.
-    static REACH: Cell<(f64, f64, bool)> = const { Cell::new((0.0, 0.0, false)) };
+    /// What the page last showed past the dock. The rest of the window is clipped away.
+    static SHOWN: RefCell<Vec<ShownArea>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Registers the dock as an app bar and shows it, still empty, at the bottom of the screen.
@@ -90,7 +103,6 @@ pub fn place(app: &AppHandle) {
                 monitor::rect_of(&monitor),
                 placement(width, height, scale),
             )
-            // The reach the window kept may be for another scale.
             .and_then(|()| reach(hwnd, scale));
             if let Err(error) = placed {
                 eprintln!("the dock could not be placed: {error}");
@@ -103,34 +115,54 @@ pub fn place(app: &AppHandle) {
     }
 }
 
-/// Lets the window reach `above` CSS pixels above the dock and `sides` on each side, for the name
-/// of the app under the mouse or the previews of its windows. Nothing is reserved for it, so while
-/// the page shows nothing there it is `clipped` away and covers nothing. The sides stop at the
-/// edges of the monitor.
-pub fn set_reach(app: &AppHandle, above: f64, sides: f64, clipped: bool) -> Result<(), String> {
-    if !valid(above) || above > MAX_ABOVE || !valid(sides) {
-        return Err(format!("impossible reach: {above} above, {sides} aside"));
+/// Shows `areas` of the window past the dock, such as the name of the app under the mouse or the
+/// previews of its windows, and clips the rest away.
+pub fn set_shown(app: &AppHandle, areas: Vec<ShownArea>) -> Result<(), String> {
+    if areas.len() > MAX_SHOWN || !areas.iter().all(valid_area) {
+        return Err(format!("impossible areas to show: {areas:?}"));
     }
-    REACH.set((above, sides, clipped));
+    SHOWN.replace(areas);
     let (Some(window), Some(monitor)) = (app.get_webview_window(LABEL), primary_monitor(app))
     else {
         return Err("the dock or its monitor is missing".into());
     };
     let hwnd = window.hwnd().map_err(|error| error.to_string())?;
-    reach(hwnd, monitor.scale_factor()).map_err(|error| error.to_string())
+    clip(hwnd, monitor.scale_factor()).map_err(|error| error.to_string())
 }
 
-/// Gives the window the reach the page last asked for, at `scale`.
+/// Reaches across the monitor and `ABOVE` the dock at `scale`, clipped to what the page shows.
 fn reach(hwnd: HWND, scale: f64) -> windows::core::Result<()> {
-    let (above, sides, clipped) = REACH.get();
     appbar::set_reach(
         hwnd,
         Reach {
-            inward: pixels(above, scale),
-            sides: pixels(sides, scale),
-            clipped,
+            inward: pixels(ABOVE, scale),
+            across: true,
         },
-    )
+    )?;
+    clip(hwnd, scale)
+}
+
+fn clip(hwnd: HWND, scale: f64) -> windows::core::Result<()> {
+    let areas: Vec<RECT> = SHOWN.with_borrow(|shown| {
+        shown
+            .iter()
+            .map(|area| RECT {
+                left: (area.left * scale).floor() as i32,
+                top: (area.top * scale).floor() as i32,
+                right: pixels(area.left + area.width, scale),
+                bottom: pixels(area.top + area.height, scale),
+            })
+            .collect()
+    });
+    appbar::set_clip(hwnd, &areas)
+}
+
+fn valid_area(area: &ShownArea) -> bool {
+    [area.left, area.top, area.width, area.height]
+        .iter()
+        .all(|side| side.is_finite())
+        && area.width >= 0.0
+        && area.height >= 0.0
 }
 
 /// Size in physical pixels of the icons on the primary monitor, where the dock is.

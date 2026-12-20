@@ -1,5 +1,6 @@
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
+use crate::desktop::dock::ShownArea;
 use crate::desktop::flyout::Panel;
 use crate::desktop::previews::{self, PreviewPlace, WindowPreview};
 use crate::desktop::{Backdrops, dock, flyout, hidden_icons};
@@ -57,26 +58,24 @@ fn with_dock_app(
     }
 }
 
+/// The dock page shows what it has past the dock, such as the name of an app or the previews of
+/// its windows, and the rest of its window is clipped away.
+#[tauri::command]
+pub fn set_dock_shown(
+    app: AppHandle,
+    window: WebviewWindow,
+    areas: Vec<ShownArea>,
+) -> Result<(), String> {
+    only_dock(&window)?;
+    dock::set_shown(&app, areas)
+}
+
 /// The dock page reports the size it laid the dock out at, in CSS pixels.
 #[tauri::command]
 pub fn set_dock_size(app: AppHandle, window: WebviewWindow, width: f64, height: f64) {
     if window.label() == dock::LABEL {
         dock::resize(&app, width, height);
     }
-}
-
-/// The dock page asks for room above the dock and on its sides while it shows the name of an app
-/// or the previews of its windows, in CSS pixels.
-#[tauri::command]
-pub fn set_dock_reach(
-    app: AppHandle,
-    window: WebviewWindow,
-    above: f64,
-    sides: f64,
-    clipped: bool,
-) -> Result<(), String> {
-    only_dock(&window)?;
-    dock::set_reach(&app, above, sides, clipped)
 }
 
 /// The windows of a dock app, for their previews.
@@ -92,11 +91,15 @@ pub async fn app_previews(
         .map_err(|error| error.to_string())
 }
 
-/// The dock page has laid out the previews and the window has room for them.
+/// The dock page has laid out the previews and the window shows them.
 #[tauri::command]
-pub fn show_previews(window: WebviewWindow, places: Vec<PreviewPlace>) -> Result<(), String> {
+pub fn show_previews(
+    window: WebviewWindow,
+    places: Vec<PreviewPlace>,
+    fade: bool,
+) -> Result<(), String> {
     only_dock(&window)?;
-    previews::show(&window, &places).map_err(|error| error.to_string())
+    previews::show(&window, &places, fade).map_err(|error| error.to_string())
 }
 
 #[tauri::command]

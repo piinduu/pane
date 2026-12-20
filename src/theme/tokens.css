@@ -72,6 +72,9 @@
   /* The icon under the mouse rises by this much, and its name or previews show this far above
      the dock. */
   --dock-lift: 6px;
+  /* How long a name or the previews take to fade in. Rust fades the live windows the same
+     (`FADE` in `src-tauri/src/desktop/previews.rs`). */
+  --dock-fade: 120ms;
   --dock-label-gap: 12px;
   /* The mark under a running app and the line before the running apps that are not pinned, both
      in the colour of the dock's text. */

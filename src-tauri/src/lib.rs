@@ -62,7 +62,7 @@ pub fn run() {
             commands::radios,
             commands::set_audio_output,
             commands::set_dark_mode,
-            commands::set_dock_reach,
+            commands::set_dock_shown,
             commands::set_dock_size,
             commands::set_muted,
             commands::set_radio,
