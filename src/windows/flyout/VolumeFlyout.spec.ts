@@ -16,7 +16,7 @@ vi.mock('@/composables/useVolume', () => ({
 
 describe('VolumeFlyout', () => {
   it('shows the device over the volume control', () => {
-    volume.value = { level: 40, muted: false, device: 'Speakers (Realtek(R) Audio)' }
+    volume.value = { level: 40, muted: false, device: 'Speakers (Realtek(R) Audio)', outputs: [] }
     const wrapper = mount(VolumeFlyout)
 
     expect(wrapper.get('.volume-flyout__device').text()).toBe('Speakers (Realtek(R) Audio)')
@@ -24,14 +24,14 @@ describe('VolumeFlyout', () => {
   })
 
   it('leaves the device out when it has no name', () => {
-    volume.value = { level: 40, muted: false, device: null }
+    volume.value = { level: 40, muted: false, device: null, outputs: [] }
     const wrapper = mount(VolumeFlyout)
 
     expect(wrapper.find('.volume-flyout__device').exists()).toBe(false)
   })
 
   it('shows nothing without an output device', async () => {
-    volume.value = { level: 40, muted: false, device: null }
+    volume.value = { level: 40, muted: false, device: null, outputs: [] }
     const wrapper = mount(VolumeFlyout)
 
     volume.value = null

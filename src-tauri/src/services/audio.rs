@@ -1,5 +1,6 @@
 //! The volume of the default output device, which the volume keys, the Windows volume flyout and
-//! apps change too. Core Audio calls back on every change, so nothing polls.
+//! apps change too, and the output devices to choose from. Core Audio calls back on every change,
+//! so nothing polls.
 
 use std::io;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -15,12 +16,14 @@ use windows::Win32::Media::Audio::Endpoints::{
     IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
 };
 use windows::Win32::Media::Audio::{
-    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, EDataFlow, ERole, IMMDevice, IMMDeviceEnumerator,
-    IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator, eConsole, eRender,
+    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole, IMMDevice,
+    IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator,
+    eConsole, eRender,
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, STGM_READ};
 use windows::core::{GUID, HRESULT, PCWSTR, Result, implement};
 
+use super::audio_policy;
 use super::com::{CoString, Com, string_property};
 
 /// Marks the changes Pane makes, so that their notifications are not read twice: the watch reads
@@ -39,6 +42,19 @@ pub struct Volume {
     /// The name Windows gives the device, such as "Speakers (Realtek(R) Audio)". Null when it
     /// has none.
     pub device: Option<String>,
+    /// Every output device that can be chosen, sorted by name. The current one is `device`.
+    pub outputs: Vec<AudioOutput>,
+}
+
+/// An output device that is on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct AudioOutput {
+    /// Windows' id for the device, to choose it with.
+    pub id: String,
+    pub name: String,
+    /// Whether it is the default output, the one whose volume this is.
+    pub current: bool,
 }
 
 /// Follows the default output device for the rest of the app's life.
@@ -81,6 +97,11 @@ impl AudioWatch {
     pub fn set_muted(&self, muted: bool) {
         let _ = self.sender.send(Message::SetMuted(muted));
     }
+
+    /// Makes the output device with this id the default. The change arrives through `on_change`.
+    pub fn set_output(&self, id: String) {
+        let _ = self.sender.send(Message::SetOutput(id));
+    }
 }
 
 enum Message {
@@ -90,8 +111,11 @@ enum Message {
     DefaultChanged,
     /// The device with this id got another name.
     Renamed(String),
+    /// An output device came, went, or was turned on or off.
+    DevicesChanged,
     SetLevel(u8),
     SetMuted(bool),
+    SetOutput(String),
 }
 
 /// What a burst of messages asks for. Only the last level and mute the page set count: while
@@ -99,18 +123,38 @@ enum Message {
 #[derive(Debug, Default, PartialEq)]
 struct Burst {
     device_changed: bool,
+    outputs_changed: bool,
     level: Option<u8>,
     muted: Option<bool>,
+    output: Option<String>,
 }
 
 impl Burst {
+    /// Everything read again, as at the start.
+    fn everything() -> Self {
+        Self {
+            device_changed: true,
+            outputs_changed: true,
+            ..Self::default()
+        }
+    }
+
     fn add(&mut self, message: Message, followed_id: Option<&str>) {
         match message {
             Message::VolumeChanged => {}
             Message::DefaultChanged => self.device_changed = true,
-            Message::Renamed(id) => self.device_changed |= followed_id == Some(id.as_str()),
+            Message::Renamed(id) => {
+                self.device_changed |= followed_id == Some(id.as_str());
+                self.outputs_changed = true;
+            }
+            Message::DevicesChanged => self.outputs_changed = true,
             Message::SetLevel(level) => self.level = Some(level),
             Message::SetMuted(muted) => self.muted = Some(muted),
+            // Followed again at once, so that a level in the same burst goes to the new device.
+            Message::SetOutput(id) => {
+                self.output = Some(id);
+                self.device_changed = true;
+            }
         }
     }
 }
@@ -134,12 +178,19 @@ impl Watch {
         unsafe { enumerator.RegisterEndpointNotificationCallback(&client) }?;
 
         let mut followed: Option<Followed> = None;
+        let mut listed = Vec::new();
         let mut failures = 0;
-        let mut burst = Burst {
-            device_changed: true,
-            ..Burst::default()
-        };
+        let mut burst = Burst::everything();
         loop {
+            if let Some(id) = &burst.output {
+                choose(&listed, id);
+            }
+            if burst.outputs_changed {
+                match active_outputs(&enumerator) {
+                    Ok(found) => listed = found,
+                    Err(error) => eprintln!("the output devices could not be listed: {error}"),
+                }
+            }
             if burst.device_changed {
                 // The old device's callback goes first, so it cannot report into the new state.
                 drop(followed.take());
@@ -157,12 +208,14 @@ impl Watch {
             if let Some(followed) = &followed {
                 followed.apply(burst.level, burst.muted);
             }
-            match followed.as_ref().map(Followed::read) {
+            match &followed {
                 None => self.publish(None),
-                Some(Ok(volume)) => self.publish(Some(volume)),
-                // A device that is going away fails until Windows names the next default, which
-                // it then reports, so the last volume stays until then.
-                Some(Err(error)) => eprintln!("the volume could not be read: {error}"),
+                Some(followed) => match followed.read(&listed) {
+                    Ok(volume) => self.publish(Some(volume)),
+                    // A device that is going away fails until Windows names the next default, which
+                    // it then reports, so the last volume stays until then.
+                    Err(error) => eprintln!("the volume could not be read: {error}"),
+                },
             }
 
             let retry = (failures > 0 && failures <= RETRIES).then_some(RETRY_AFTER);
@@ -182,12 +235,7 @@ impl Watch {
             None => self.receiver.recv().ok()?,
             Some(retry) => match self.receiver.recv_timeout(retry) {
                 Ok(message) => message,
-                Err(RecvTimeoutError::Timeout) => {
-                    return Some(Burst {
-                        device_changed: true,
-                        ..Burst::default()
-                    });
-                }
+                Err(RecvTimeoutError::Timeout) => return Some(Burst::everything()),
                 Err(RecvTimeoutError::Disconnected) => return None,
             },
         };
@@ -250,13 +298,14 @@ impl Followed {
         }))
     }
 
-    fn read(&self) -> Result<Volume> {
+    fn read(&self, listed: &[AudioOutput]) -> Result<Volume> {
         let level = unsafe { self.endpoint.GetMasterVolumeLevelScalar() }?;
         let muted = unsafe { self.endpoint.GetMute() }?;
         Ok(Volume {
             level: percent(level),
             muted: muted.as_bool(),
             device: self.name.clone(),
+            outputs: outputs(listed, &self.id),
         })
     }
 
@@ -287,6 +336,49 @@ impl Followed {
 impl Drop for Followed {
     fn drop(&mut self) {
         let _ = unsafe { self.endpoint.UnregisterControlChangeNotify(&self.callback) };
+    }
+}
+
+/// The output devices that are on, sorted by name. One without a name yet is left out: Windows
+/// reports the name when it comes, and the list is read again.
+fn active_outputs(enumerator: &IMMDeviceEnumerator) -> Result<Vec<AudioOutput>> {
+    let devices = unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }?;
+    let mut found = Vec::new();
+    for index in 0..unsafe { devices.GetCount() }? {
+        let device = unsafe { devices.Item(index) }?;
+        let id = CoString(unsafe { device.GetId() }?).text();
+        if let Some(name) = device_name(&device) {
+            found.push(AudioOutput {
+                id,
+                name,
+                current: false,
+            });
+        }
+    }
+    found.sort_by_key(|output| output.name.to_lowercase());
+    Ok(found)
+}
+
+/// The listed outputs with the one whose id is `current` marked.
+fn outputs(listed: &[AudioOutput], current: &str) -> Vec<AudioOutput> {
+    listed
+        .iter()
+        .map(|output| AudioOutput {
+            current: output.id == current,
+            ..output.clone()
+        })
+        .collect()
+}
+
+/// Makes `id` the default output, if it is one of the listed outputs. Windows then reports the
+/// new default.
+fn choose(listed: &[AudioOutput], id: &str) {
+    if !listed.iter().any(|output| output.id == id) {
+        eprintln!("{id} is not an output device that can be chosen");
+        return;
+    }
+    if let Err(error) = audio_policy::make_default(id) {
+        eprintln!("the output device could not be changed: {error}");
     }
 }
 
@@ -338,14 +430,17 @@ impl IMMNotificationClient_Impl for DeviceClient_Impl {
     }
 
     fn OnDeviceStateChanged(&self, _id: &PCWSTR, _state: DEVICE_STATE) -> Result<()> {
+        let _ = self.sender.send(Message::DevicesChanged);
         Ok(())
     }
 
     fn OnDeviceAdded(&self, _id: &PCWSTR) -> Result<()> {
+        let _ = self.sender.send(Message::DevicesChanged);
         Ok(())
     }
 
     fn OnDeviceRemoved(&self, _id: &PCWSTR) -> Result<()> {
+        let _ = self.sender.send(Message::DevicesChanged);
         Ok(())
     }
 }
@@ -427,5 +522,53 @@ mod tests {
     #[test]
     fn a_change_from_elsewhere_asks_for_nothing() {
         assert_eq!(burst([Message::VolumeChanged], None), Burst::default());
+    }
+
+    #[test]
+    fn devices_that_come_go_or_get_another_name_are_listed_again() {
+        assert!(burst([Message::DevicesChanged], Some("speakers")).outputs_changed);
+        assert!(burst([Message::Renamed("headphones".into())], Some("speakers")).outputs_changed);
+        assert!(!burst([Message::VolumeChanged], Some("speakers")).outputs_changed);
+    }
+
+    #[test]
+    fn the_last_output_asked_for_is_the_one_chosen() {
+        let messages = [
+            Message::SetOutput("headphones".into()),
+            Message::SetOutput("speakers".into()),
+        ];
+
+        let burst = burst(messages, None);
+
+        assert_eq!(burst.output.as_deref(), Some("speakers"));
+        assert!(burst.device_changed);
+    }
+
+    fn listed(id: &str, name: &str) -> AudioOutput {
+        AudioOutput {
+            id: id.into(),
+            name: name.into(),
+            current: false,
+        }
+    }
+
+    #[test]
+    fn only_the_followed_output_is_marked_current() {
+        let listed = [
+            listed("{1}", "Headphones (WH-1000XM4)"),
+            listed("{2}", "Speakers (Realtek(R) Audio)"),
+        ];
+
+        let outputs = outputs(&listed, "{2}");
+
+        let current: Vec<_> = outputs.iter().map(|output| output.current).collect();
+        assert_eq!(current, [false, true]);
+    }
+
+    #[test]
+    fn none_is_current_when_the_followed_one_is_not_listed() {
+        let listed = [listed("{1}", "Speakers")];
+
+        assert!(!outputs(&listed, "{9}")[0].current);
     }
 }

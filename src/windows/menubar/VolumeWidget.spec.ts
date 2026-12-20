@@ -11,7 +11,7 @@ vi.mock('@/composables/useVolume', () => ({ useVolume: () => volume, setVolume }
 vi.mock('@/windows/flyout/control', () => ({ toggleFlyout }))
 
 function speakers(level: number, muted = false): Volume {
-  return { level, muted, device: 'Speakers' }
+  return { level, muted, device: 'Speakers', outputs: [] }
 }
 
 describe('VolumeWidget', () => {

@@ -3,6 +3,7 @@ pub mod appearance;
 pub mod apps;
 pub mod artwork;
 pub mod audio;
+mod audio_policy;
 pub mod backdrop;
 pub mod battery;
 pub mod com;

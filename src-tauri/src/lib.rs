@@ -54,6 +54,7 @@ pub fn run() {
             commands::now_playing,
             commands::open_system_page,
             commands::radios,
+            commands::set_audio_output,
             commands::set_dark_mode,
             commands::set_dock_overhang,
             commands::set_dock_size,
