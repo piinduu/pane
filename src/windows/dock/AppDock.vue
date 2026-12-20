@@ -4,6 +4,8 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watc
 import { useBackdrop } from '@/composables/useBackdrop'
 import type { DockApp } from '@/bindings/DockApp'
 import { activateApp, launchApp, useDockApps } from '@/composables/useDockApps'
+import StartIcon from '@/components/StartIcon.vue'
+import { openSystemPage } from '@/composables/systemPage'
 import { useElementSize, type Size } from '@/composables/useElementSize'
 import { useGlass } from '@/composables/useGlass'
 import { closeFlyoutAndHiddenIcons } from '@/windows/flyout/control'
@@ -54,14 +56,19 @@ function indexOf(key: string | null): number | null {
   const index = apps.value?.findIndex((app, i) => itemKey(app, i) === key) ?? -1
   return index === -1 ? null : index
 }
+/** The key of the Start button, which sits before the apps. */
+const START = 'start'
+const START_NAME = 'Start'
 const hovered = computed(() => indexOf(hoveredKey.value))
+const pointing = computed(() => hoveredKey.value === START || hovered.value !== null)
+
 const hoveredApp = computed(() =>
   hovered.value === null ? undefined : apps.value?.[hovered.value],
 )
 
 // An app that closed under the mouse must not take the hover back if it opens again.
 watch(hovered, (index) => {
-  if (index === null) {
+  if (index === null && hoveredKey.value !== START) {
     hoveredKey.value = null
   }
 })
@@ -121,6 +128,15 @@ function closePreviews() {
     overPreviews = false
     hoveredKey.value = null
   }
+}
+
+// Start opens just above the dock, where its name would show under it, so the name hides until
+// the mouse leaves. The window keeps its size: shrinking under the mouse, it makes the page hear
+// the mouse leave and enter again.
+const startOpened = ref(false)
+function openStart() {
+  startOpened.value = true
+  openSystemPage('start')
 }
 
 function activate(app: DockApp) {
@@ -186,7 +202,7 @@ const wantedRoom = computed<Room>((previous = NO_ROOM) => {
       sides: Math.ceil(sidesFor(left, previewSize.value.width, size.value.width, PREVIEW_ROOM)),
     }
   }
-  return hovered.value === null ? NO_ROOM : { for: 'name', above: NAME_ROOM, sides: 0 }
+  return pointing.value ? { for: 'name', above: NAME_ROOM, sides: 0 } : NO_ROOM
 })
 const roomKey = (room: Room) => `${room.for}:${room.above}:${room.sides}`
 const sizeKey = (room: Room) => `${room.above}:${room.sides}`
@@ -220,7 +236,15 @@ watch(
 const granted = (kind: Room['for']) =>
   wantedRoom.value.for === kind && grantedRoom.value === roomKey(wantedRoom.value)
 
-const hoveredName = computed(() => (granted('name') ? hoveredApp.value?.name : undefined))
+const hoveredName = computed(() => {
+  if (!granted('name')) {
+    return undefined
+  }
+  if (hoveredKey.value === START) {
+    return startOpened.value ? undefined : START_NAME
+  }
+  return hoveredApp.value?.name
+})
 const previewsReady = computed(() => granted('previews'))
 
 // A hidden page may never hear the mouse leave, and the window would come back with its room
@@ -243,14 +267,16 @@ onUnmounted(() => {
 })
 
 const nameTag = useTemplateRef<HTMLElement>('nameTag')
+const startButton = useTemplateRef<HTMLElement>('startButton')
 const nameLeft = ref(0)
 
 // Centred over its icon, but kept inside the window: a long name over the first or last icon
 // would otherwise be cut off. One wider than the window is shortened with an ellipsis.
 watch(
-  [hoveredName, hovered],
+  // The index too: an app before the one under the mouse can close and move it.
+  [hoveredName, hoveredKey, hovered],
   () => {
-    const button = buttonAt(hovered.value)
+    const button = hoveredKey.value === START ? startButton.value : buttonAt(hovered.value)
     if (!button || !nameTag.value || !frame.value) {
       return
     }
@@ -268,7 +294,7 @@ watch(
 function buttonAt(index: number | null): HTMLElement | undefined {
   return index === null
     ? undefined
-    : frame.value?.querySelectorAll<HTMLElement>('.dock__app')[index]
+    : (frame.value?.querySelector<HTMLElement>(`[data-index="${index}"]`) ?? undefined)
 }
 </script>
 
@@ -313,6 +339,27 @@ function buttonAt(index: number | null): HTMLElement | undefined {
       @pointerenter="stay"
       @pointerleave="leave"
     >
+      <button
+        ref="startButton"
+        class="dock__app"
+        :class="{ 'dock__app--lifted': hoveredKey === START }"
+        type="button"
+        :aria-label="START_NAME"
+        @pointerenter="hoveredKey = START"
+        @pointerleave="startOpened = false"
+        @click="openStart"
+        @mousedown.middle.prevent
+      >
+        <span class="dock__icon dock__tile dock__start" aria-hidden="true">
+          <StartIcon />
+        </span>
+      </button>
+      <span
+        v-if="apps.length"
+        class="dock__separator"
+        role="separator"
+        aria-orientation="vertical"
+      />
       <template v-for="(app, index) in apps" :key="itemKey(app, index)">
         <span
           v-if="index === firstUnpinned && index > 0"
@@ -323,6 +370,7 @@ function buttonAt(index: number | null): HTMLElement | undefined {
         <button
           class="dock__app"
           :class="{ 'dock__app--lifted': hovered === index, 'dock__app--running': app.running }"
+          :data-index="index"
           type="button"
           :aria-label="app.name"
           @pointerenter="hoveredKey = itemKey(app, index)"
@@ -331,7 +379,7 @@ function buttonAt(index: number | null): HTMLElement | undefined {
           @auxclick.middle="launchApp(app.id)"
         >
           <img v-if="app.icon" class="dock__icon" :src="app.icon" alt="" draggable="false" />
-          <span v-else class="dock__icon dock__icon--missing" aria-hidden="true">
+          <span v-else class="dock__icon dock__tile dock__missing" aria-hidden="true">
             {{ app.name.charAt(0) }}
           </span>
           <span class="dock__dot" aria-hidden="true" />
@@ -370,9 +418,6 @@ function buttonAt(index: number | null): HTMLElement | undefined {
   isolation: isolate;
   display: flex;
   gap: var(--dock-gap);
-  /* An empty dock still shows, so the user can tell Pane is running. */
-  min-width: calc(var(--dock-icon-size) + 2 * var(--dock-padding-x));
-  min-height: calc(var(--dock-icon-size) + var(--dock-padding-top) + var(--dock-padding-bottom));
   /* The extra space at the bottom is for the mark of an open app. */
   padding: var(--dock-padding-top) var(--dock-padding-x) var(--dock-padding-bottom);
   border-radius: var(--dock-radius);
@@ -502,13 +547,21 @@ function buttonAt(index: number | null): HTMLElement | undefined {
   }
 }
 
-.dock__icon--missing {
+/* An icon the page draws itself, on a tile the size of an app's. */
+.dock__tile {
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: var(--dock-tile-radius);
   background: var(--glass-border);
+}
+
+.dock__missing {
   font-size: 20px;
   font-weight: 600;
+}
+
+.dock__start {
+  font-size: calc(var(--dock-icon-size) * 0.55);
 }
 
 .dock__previews {

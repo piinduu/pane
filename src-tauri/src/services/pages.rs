@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use ts_rs::TS;
-use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_A, VK_ESCAPE, VK_N};
+use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_A, VK_ESCAPE, VK_LWIN, VK_N};
 use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW,
     WS_EX_TOPMOST,
@@ -30,6 +30,8 @@ pub enum SystemPage {
     /// The notifications and the calendar.
     Notifications,
     PowerSettings,
+    /// The Start menu, which with the taskbar hidden only the Windows key would open.
+    Start,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -38,6 +40,8 @@ enum Opener {
     /// Windows + this key, as the taskbar opens these pages. The page gets the focus, and it
     /// closes on a click outside or on the same keys again.
     WindowsKey(VIRTUAL_KEY),
+    /// The Windows key alone, which opens Start and closes it again.
+    WindowsKeyAlone,
 }
 
 impl SystemPage {
@@ -51,6 +55,7 @@ impl SystemPage {
             // On build 26300 `ms-actioncenter:` opens nothing, or the quick settings.
             Self::Notifications => Opener::WindowsKey(VK_N),
             Self::PowerSettings => Opener::Uri("ms-settings:powersleep"),
+            Self::Start => Opener::WindowsKeyAlone,
         }
     }
 
@@ -60,6 +65,11 @@ impl SystemPage {
         match self.opener() {
             Opener::Uri(uri) => open_uri(uri),
             Opener::WindowsKey(key) => keys::press_with_windows_key(key),
+            Opener::WindowsKeyAlone => {
+                if !keys::press(VK_LWIN) {
+                    eprintln!("{self:?} could not be opened");
+                }
+            }
         }
     }
 }
@@ -139,5 +149,6 @@ mod tests {
     fn shell_pages_open_with_their_windows_key() {
         assert_eq!(SystemPage::QuickSettings.opener(), Opener::WindowsKey(VK_A));
         assert_eq!(SystemPage::Notifications.opener(), Opener::WindowsKey(VK_N));
+        assert_eq!(SystemPage::Start.opener(), Opener::WindowsKeyAlone);
     }
 }
