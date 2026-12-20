@@ -15,6 +15,7 @@ use ts_rs::TS;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
+use super::monitor;
 use crate::services::{hidden_icons, pages, window};
 
 pub const LABEL: &str = "flyout";
@@ -33,6 +34,8 @@ pub(super) const EDGE: f64 = 8.0;
 /// A WebView costs ~30 MB even while hidden (measured in release), so the flyout only exists
 /// while it is used. It is kept this long after closing, so that opening it again is instant.
 const KEEP_CLOSED: Duration = Duration::from_secs(20);
+/// Most a panel can grow below its size, for a list it unfolds. Logical pixels.
+const MAX_GROWTH: f64 = 400.0;
 /// A press on a widget takes the focus from the flyout, and its click comes this soon after.
 const CLICK_AFTER_PRESS: Duration = Duration::from_millis(500);
 
@@ -64,12 +67,13 @@ impl Panel {
         self != Self::Media
     }
 
-    /// Size of the window that holds the panel, margins included, in logical pixels.
-    fn window_size(self) -> (f64, f64) {
+    /// Size of the window that holds the panel, grown by `growth` below, margins included, in
+    /// logical pixels.
+    fn window_size(self, growth: f64) -> (f64, f64) {
         let (width, height) = self.size();
         (
             width + 2.0 * MARGIN_SIDE,
-            height + MARGIN_TOP + MARGIN_BOTTOM,
+            height + growth + MARGIN_TOP + MARGIN_BOTTOM,
         )
     }
 }
@@ -145,7 +149,7 @@ pub fn toggle(
         left,
         right,
     );
-    let (width, height) = panel.window_size();
+    let (width, height) = panel.window_size(0.0);
     let size = PhysicalSize::new(
         physical(width, scale) as u32,
         physical(height, scale) as u32,
@@ -160,6 +164,43 @@ pub fn toggle(
     }
     super::set_visible(&flyout, true)?;
     flyout.set_focus()
+}
+
+/// Grows the open `panel` by `by` logical pixels below its size, for a list it unfolds, or back
+/// to its size with 0. Ignored if the flyout is closed or shows another panel by now: showing a
+/// panel always starts it at its size.
+pub fn grow(app: &AppHandle, panel: Panel, by: f64) -> tauri::Result<()> {
+    let _opening = opened_from();
+    let Some(flyout) = app.get_webview_window(LABEL) else {
+        return Ok(());
+    };
+    if self::panel() != panel || !flyout.is_visible()? {
+        return Ok(());
+    }
+    let scale = flyout.scale_factor()?;
+    let top = flyout.outer_position()?.y;
+    let (_, height) = panel.window_size(0.0);
+    let room = monitor::rect(monitor::of(flyout.hwnd()?)).map_or(MAX_GROWTH, |monitor| {
+        f64::from(monitor.bottom - top) / scale - height
+    });
+    let (width, height) = panel.window_size(growth_within(by, room));
+    flyout.set_size(PhysicalSize::new(
+        physical(width, scale) as u32,
+        physical(height, scale) as u32,
+    ))?;
+    if panel.shows_wallpaper() {
+        super::backdrop::refresh_flyout(app);
+    }
+    Ok(())
+}
+
+/// `by`, kept within `MAX_GROWTH` and the `room` left down to the bottom of the monitor.
+fn growth_within(by: f64, room: f64) -> f64 {
+    if by.is_finite() {
+        by.clamp(0.0, MAX_GROWTH.min(room).max(0.0))
+    } else {
+        0.0
+    }
 }
 
 /// Where the panel is drawn inside the flyout window, in physical screen pixels.
@@ -240,7 +281,7 @@ fn show_panel(app: &AppHandle, panel: Panel) {
 }
 
 fn create(app: &AppHandle, panel: Panel) -> tauri::Result<WebviewWindow> {
-    let (width, height) = panel.window_size();
+    let (width, height) = panel.window_size(0.0);
     // Transparent until the page has drawn, so it never flashes an empty panel.
     WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("flyout.html".into()))
         .title("Pane flyout")
@@ -316,6 +357,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_panel_grows_within_limits() {
+        assert_eq!(growth_within(120.0, 1000.0), 120.0);
+        assert_eq!(growth_within(-5.0, 1000.0), 0.0);
+        assert_eq!(growth_within(5000.0, 1000.0), MAX_GROWTH);
+        assert_eq!(growth_within(f64::NAN, 1000.0), 0.0);
+    }
+
+    #[test]
+    fn a_panel_grows_no_further_than_the_bottom_of_the_monitor() {
+        assert_eq!(growth_within(300.0, 120.0), 120.0);
+        assert_eq!(growth_within(300.0, -20.0), 0.0);
+    }
+
+    #[test]
     fn every_panel_but_media_shows_the_wallpaper() {
         assert!(!Panel::Media.shows_wallpaper());
         assert!(Panel::Network.shows_wallpaper());
@@ -353,9 +408,12 @@ mod tests {
 
     #[test]
     fn the_window_leaves_room_around_the_panel_for_its_shadow() {
-        assert_eq!(Panel::Media.window_size(), (320.0 + 32.0, 188.0 + 28.0));
-        assert_eq!(Panel::Network.window_size(), (300.0 + 32.0, 108.0 + 28.0));
-        assert_eq!(Panel::Volume.window_size(), (300.0 + 32.0, 92.0 + 28.0));
+        assert_eq!(Panel::Media.window_size(0.0), (320.0 + 32.0, 188.0 + 28.0));
+        assert_eq!(
+            Panel::Network.window_size(0.0),
+            (300.0 + 32.0, 108.0 + 28.0)
+        );
+        assert_eq!(Panel::Volume.window_size(0.0), (300.0 + 32.0, 92.0 + 28.0));
     }
 
     #[test]

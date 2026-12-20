@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import type { Panel } from '@/bindings/Panel'
 import type { SystemPage } from '@/bindings/SystemPage'
 import { openSystemPage } from '@/composables/systemPage'
@@ -36,6 +37,19 @@ export function closeFlyout(): void {
   invoke('close_flyout').catch((error: unknown) => {
     console.error('the flyout could not be closed:', error)
   })
+}
+
+/** Grows the open `panel` by `by` CSS pixels below its size, for a list it unfolds. */
+export function growFlyout(panel: Panel, by: number): void {
+  invoke('grow_flyout', { panel, by }).catch((error: unknown) => {
+    console.error(`the ${panel} flyout could not grow:`, error)
+  })
+}
+
+/** Calls `callback` whenever Rust shows a panel, the same one again included. Returns the stop. */
+export function onPanelShown(callback: () => void): () => void {
+  const stop = listen('flyout-panel-changed', callback)
+  return () => void stop.then((unlisten) => unlisten())
 }
 
 /**

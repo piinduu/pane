@@ -114,6 +114,12 @@ pub async fn toggle_flyout(
     flyout::toggle(&app, &window, panel, left, right).map_err(|error| error.to_string())
 }
 
+/// Grows the open `panel` by `by` logical pixels, for a list it unfolds.
+#[tauri::command]
+pub async fn grow_flyout(app: AppHandle, panel: Panel, by: f64) -> Result<(), String> {
+    flyout::grow(&app, panel, by).map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 pub fn close_flyout(app: AppHandle) {
     flyout::close(&app);
