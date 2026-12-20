@@ -39,6 +39,8 @@ const CHEVRON_GLYPH: &str = "\u{E971}";
 /// The taskbar opens them at once. Closing, they stay on screen for a moment, longer after a click
 /// outside them.
 const SETTLE: Duration = Duration::from_millis(800);
+/// The first time after Explorer starts, they are created before they open.
+const FIRST_OPEN: Duration = Duration::from_secs(3);
 /// Spent spinning rather than sleeping, which can take 15 ms, so that the hidden icons are moved
 /// before their first frame shows them over the taskbar.
 const SPIN: Duration = Duration::from_millis(50);
@@ -91,8 +93,11 @@ enum Pressed {
 pub fn toggle(anchor: Anchor) -> Result<()> {
     with_automation(move |automation| {
         let _pressing = pressing();
-        let window = hidden_icons()?;
-        match press(&chevron(automation)?, window)? {
+        let chevron = chevron(automation)?;
+        let Ok(window) = hidden_icons() else {
+            return open_first(&chevron).and_then(|window| move_to(window, anchor));
+        };
+        match press(&chevron, window)? {
             Pressed::Opened => move_to(window, anchor),
             Pressed::Closed => {
                 give_focus_back();
@@ -139,6 +144,13 @@ pub fn close_in_background() {
     }
 }
 
+/// Explorer creates the hidden icons the first time they open after it starts, at sign-in too.
+fn open_first(chevron: &IUIAutomationElement) -> Result<HWND> {
+    invoke(chevron)?;
+    wait_until(|| hidden_icons().is_ok_and(is_visible), FIRST_OPEN);
+    hidden_icons()
+}
+
 fn is_on_screen() -> bool {
     hidden_icons().is_ok_and(is_visible)
 }
@@ -150,7 +162,7 @@ fn press(chevron: &IUIAutomationElement, window: HWND) -> Result<Pressed> {
     Ok(match before {
         // Without the focus too: Windows may refuse it to the taskbar while a game is in front.
         Before::Hidden => {
-            wait_until(|| is_visible(window));
+            wait_until(|| is_visible(window), SETTLE);
             if is_visible(window) {
                 Pressed::Opened
             } else {
@@ -158,11 +170,11 @@ fn press(chevron: &IUIAutomationElement, window: HWND) -> Result<Pressed> {
             }
         }
         Before::InFront => {
-            wait_until(|| !is_visible(window));
+            wait_until(|| !is_visible(window), SETTLE);
             Pressed::Closed
         }
         Before::Behind => {
-            wait_until(|| in_front() || !is_visible(window));
+            wait_until(|| in_front() || !is_visible(window), SETTLE);
             if in_front() {
                 Pressed::Opened
             } else {
@@ -305,9 +317,9 @@ fn invoke(button: &IUIAutomationElement) -> Result<()> {
     unsafe { pattern.Invoke() }
 }
 
-fn wait_until(done: impl Fn() -> bool) {
+fn wait_until(done: impl Fn() -> bool, limit: Duration) {
     let start = Instant::now();
-    while !done() && start.elapsed() < SETTLE {
+    while !done() && start.elapsed() < limit {
         if start.elapsed() < SPIN {
             thread::yield_now();
         } else {
