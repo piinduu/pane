@@ -10,7 +10,7 @@ const setMuted = vi.hoisted(() => vi.fn())
 vi.mock('@/composables/useVolume', () => ({ useVolume: () => volume, setVolume, setMuted }))
 
 function speakers(level: number, muted = false): Volume {
-  return { level, muted, device: 'Speakers (Realtek(R) Audio)' }
+  return { level, muted, device: 'Speakers (Realtek(R) Audio)', outputs: [] }
 }
 
 async function move(wrapper: VueWrapper, value: number, event = 'input') {

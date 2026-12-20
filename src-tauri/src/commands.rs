@@ -178,6 +178,14 @@ pub fn set_muted(app: AppHandle, muted: bool) {
     }
 }
 
+/// Makes the output device with this id the default.
+#[tauri::command]
+pub fn set_audio_output(app: AppHandle, id: String) {
+    if let Some(audio) = app.try_state::<AudioWatch>() {
+        audio.set_output(id);
+    }
+}
+
 /// The battery the menu bar shows. `None` if there is none, or if it cannot be followed.
 #[tauri::command]
 pub fn battery(app: AppHandle) -> Option<Battery> {

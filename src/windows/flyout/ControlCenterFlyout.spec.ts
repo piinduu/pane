@@ -54,7 +54,7 @@ describe('ControlCenterFlyout', () => {
     radios.value = { wifi: null, bluetooth: null }
     network.value = null
     appearance.value = { dark: true, accentOnDark: '#4cc2ff', accentOnLight: '#0067c0' }
-    volume.value = { level: 40, muted: false, device: 'Speakers' }
+    volume.value = { level: 40, muted: false, device: 'Speakers', outputs: [] }
     calls.length = 0
     vi.clearAllMocks()
   })
