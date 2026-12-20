@@ -1,6 +1,7 @@
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::desktop::flyout::Panel;
+use crate::desktop::previews::{self, PreviewPlace, WindowPreview};
 use crate::desktop::{Backdrops, dock, flyout, hidden_icons};
 use crate::services::appearance::{self, Appearance, AppearanceWatch};
 use crate::services::apps::{AppsWatch, DockApp};
@@ -64,11 +65,65 @@ pub fn set_dock_size(app: AppHandle, window: WebviewWindow, width: f64, height: 
     }
 }
 
-/// The dock page asks for room above the dock while it shows the name of an app, in CSS pixels.
+/// The dock page asks for room above the dock and on its sides while it shows the name of an app
+/// or the previews of its windows, in CSS pixels.
 #[tauri::command]
-pub fn set_dock_overhang(app: AppHandle, window: WebviewWindow, overhang: f64) {
+pub fn set_dock_reach(
+    app: AppHandle,
+    window: WebviewWindow,
+    above: f64,
+    sides: f64,
+) -> Result<(), String> {
+    only_dock(&window)?;
+    dock::set_reach(&app, above, sides)
+}
+
+/// The windows of a dock app, for their previews.
+#[tauri::command]
+pub async fn app_previews(
+    app: AppHandle,
+    window: WebviewWindow,
+    id: String,
+) -> Result<Vec<WindowPreview>, String> {
+    only_dock(&window)?;
+    tauri::async_runtime::spawn_blocking(move || previews::list(&app, &id))
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// The dock page has laid out the previews and the window has room for them.
+#[tauri::command]
+pub fn show_previews(window: WebviewWindow, places: Vec<PreviewPlace>) -> Result<(), String> {
+    only_dock(&window)?;
+    previews::show(&window, &places).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn hide_previews(window: WebviewWindow) -> Result<(), String> {
+    only_dock(&window)?;
+    previews::hide();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn focus_preview(window: WebviewWindow, handle: isize) -> Result<(), String> {
+    only_dock(&window)?;
+    previews::focus(handle);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn close_preview(window: WebviewWindow, handle: isize) -> Result<(), String> {
+    only_dock(&window)?;
+    previews::close(handle);
+    Ok(())
+}
+
+fn only_dock(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == dock::LABEL {
-        dock::set_overhang(&app, overhang);
+        Ok(())
+    } else {
+        Err("only the dock has window previews".into())
     }
 }
 

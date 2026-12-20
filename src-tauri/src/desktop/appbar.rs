@@ -88,19 +88,38 @@ impl Placement {
         }
     }
 
-    /// `window` reaching `overhang` pixels further into the screen than its band.
-    fn reach(self, window: RECT, overhang: i32) -> RECT {
+    /// `window` reaching further into the screen than its band, and wider on both sides while it
+    /// stays within `band`.
+    fn reach(self, window: RECT, band: RECT, reach: Reach) -> RECT {
+        let sides = reach
+            .sides
+            .min(window.left - band.left)
+            .min(band.right - window.right)
+            .max(0);
+        let wider = RECT {
+            left: window.left - sides,
+            right: window.right + sides,
+            ..window
+        };
         match self.edge {
             Edge::Top => RECT {
-                bottom: window.bottom + overhang,
-                ..window
+                bottom: wider.bottom + reach.inward,
+                ..wider
             },
             Edge::Bottom => RECT {
-                top: window.top - overhang,
-                ..window
+                top: wider.top - reach.inward,
+                ..wider
             },
         }
     }
+}
+
+/// Pixels a bar's window reaches past its band, which are not reserved for it: `inward` from its
+/// edge into the screen and `sides` on each side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reach {
+    pub inward: i32,
+    pub sides: i32,
 }
 
 #[derive(Clone, Copy)]
@@ -109,13 +128,13 @@ struct Dock {
     requested: RECT,
     /// The window within the band.
     window: RECT,
-    /// Pixels the window reaches past the band, which is not reserved for it.
-    overhang: i32,
+    reach: Reach,
 }
 
 impl Dock {
     fn shown(self) -> RECT {
-        self.placement.reach(self.window, self.overhang)
+        self.placement
+            .reach(self.window, self.requested, self.reach)
     }
 }
 
@@ -142,13 +161,13 @@ pub fn window(hwnd: HWND) -> Option<RECT> {
     dock(hwnd).map(|dock| dock.window)
 }
 
-/// Lets the bar's window reach `overhang` pixels past its band, over whatever is there, without
-/// reserving them. The band and the work area stay as they are.
-pub fn set_overhang(hwnd: HWND, overhang: i32) -> windows::core::Result<()> {
-    let Some(dock) = dock(hwnd).filter(|dock| dock.overhang != overhang) else {
+/// Lets the bar's window reach past its band, over whatever is there, without reserving it. The
+/// band and the work area stay as they are.
+pub fn set_reach(hwnd: HWND, reach: Reach) -> windows::core::Result<()> {
+    let Some(dock) = dock(hwnd).filter(|dock| dock.reach != reach) else {
         return Ok(());
     };
-    let dock = Dock { overhang, ..dock };
+    let dock = Dock { reach, ..dock };
     set_dock(hwnd, Some(dock));
     move_window(hwnd, dock.shown())
 }
@@ -176,7 +195,7 @@ fn apply_dock(
     unsafe { SHAppBarMessage(ABM_QUERYPOS, &mut abd) };
     placement.fit(&mut abd.rc);
     let requested = abd.rc;
-    let overhang = dock(hwnd).map_or(0, |dock| dock.overhang);
+    let reach = dock(hwnd).map(|dock| dock.reach).unwrap_or_default();
     if !force
         && dock(hwnd).is_some_and(|dock| dock.placement == placement && dock.requested == requested)
     {
@@ -189,7 +208,7 @@ fn apply_dock(
             placement,
             requested,
             window: placement.window(requested),
-            overhang,
+            reach,
         }),
     );
     unsafe { SHAppBarMessage(ABM_SETPOS, &mut abd) };
@@ -197,7 +216,7 @@ fn apply_dock(
         placement,
         requested,
         window: placement.window(abd.rc),
-        overhang,
+        reach,
     };
     set_dock(hwnd, Some(dock));
     move_window(hwnd, dock.shown())
@@ -296,7 +315,7 @@ fn on_shell_restarted(hwnd: HWND) {
     set_dock(hwnd, None);
     if let Some(dock) = bar.dock {
         dock_on_current_monitor(hwnd, dock.placement);
-        if let Err(error) = set_overhang(hwnd, dock.overhang) {
+        if let Err(error) = set_reach(hwnd, dock.reach) {
             eprintln!("app bar could not reach past its band again: {error}");
         }
     }
@@ -478,8 +497,67 @@ mod tests {
             ..bottom
         };
 
-        assert_eq!(sides(bottom.reach(window, 40)), (100, 972, 400, 1080));
-        assert_eq!(sides(top.reach(window, 40)), (100, 1012, 400, 1120));
-        assert_eq!(bottom.reach(window, 0), window);
+        let inward = Reach {
+            inward: 40,
+            sides: 0,
+        };
+
+        assert_eq!(
+            sides(bottom.reach(window, MONITOR, inward)),
+            (100, 972, 400, 1080)
+        );
+        assert_eq!(
+            sides(top.reach(window, MONITOR, inward)),
+            (100, 1012, 400, 1120)
+        );
+        assert_eq!(bottom.reach(window, MONITOR, Reach::default()), window);
+    }
+
+    #[test]
+    fn a_reach_widens_the_window_on_both_sides() {
+        let window = RECT {
+            left: 800,
+            top: 1012,
+            right: 1120,
+            bottom: 1080,
+        };
+        let bottom = Placement {
+            edge: Edge::Bottom,
+            thickness: 68,
+            width: Some(320),
+        };
+        let reach = Reach {
+            inward: 200,
+            sides: 150,
+        };
+
+        assert_eq!(
+            sides(bottom.reach(window, MONITOR, reach)),
+            (650, 812, 1270, 1080)
+        );
+    }
+
+    #[test]
+    fn a_reach_stays_centred_within_the_band() {
+        let window = RECT {
+            left: 800,
+            top: 1012,
+            right: 1120,
+            bottom: 1080,
+        };
+        let bottom = Placement {
+            edge: Edge::Bottom,
+            thickness: 68,
+            width: Some(320),
+        };
+        let reach = Reach {
+            inward: 0,
+            sides: 5000,
+        };
+
+        assert_eq!(
+            sides(bottom.reach(window, MONITOR, reach)),
+            (0, 1012, 1920, 1080)
+        );
     }
 }

@@ -7,6 +7,7 @@ mod fullscreen;
 pub mod hidden_icons;
 mod menubar;
 mod monitor;
+pub mod previews;
 mod taskbar;
 
 use std::cell::{Cell, RefCell};

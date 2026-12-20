@@ -122,10 +122,12 @@ pub struct AppsWatch {
 impl AppsWatch {
     /// Reads the settings at `path` and the icons at `icon_size` pixels. `on_change` runs on the
     /// watch's own thread, first once the apps have been read and then after every change.
+    /// `on_windows` runs whenever an app window opens or closes, which may change no app.
     pub fn start(
         path: PathBuf,
         icon_size: u32,
         on_change: impl Fn(Vec<DockApp>) + Send + 'static,
+        on_windows: impl Fn() + Send + 'static,
     ) -> std::io::Result<Self> {
         let (sender, receiver) = mpsc::channel();
         let shared = Arc::new(Mutex::new(DockState::default()));
@@ -152,6 +154,7 @@ impl AppsWatch {
         let windows = sender.clone();
         let watched = app_windows::watch(move |list| {
             let _ = windows.send(Message::Windows(list));
+            on_windows();
         });
         if let Err(error) = watched {
             eprintln!("the app windows watch could not start: {error}");
@@ -189,11 +192,7 @@ impl AppsWatch {
         let owners = self.lock().owners.clone();
         let app = id.to_owned();
         spawn_for_click("activate", id, move || {
-            let windows: Vec<isize> = app_windows::list()
-                .into_iter()
-                .filter(|window| owners.owns(&app, &window.app))
-                .map(|window| window.handle)
-                .collect();
+            let windows = windows_of(&owners, &app);
             match click(&windows, &app_windows::foreground_and_owners()) {
                 Click::Launch => launch(&app),
                 Click::Show(window) => app_windows::bring_to_front(window),
@@ -201,6 +200,12 @@ impl AppsWatch {
             }
         });
         true
+    }
+
+    /// The app windows of the dock app `id`, the one used last first.
+    pub fn windows(&self, id: &str) -> Vec<isize> {
+        let owners = self.lock().owners.clone();
+        windows_of(&owners, id)
     }
 
     fn has(&self, id: &str) -> bool {
@@ -213,6 +218,14 @@ impl AppsWatch {
     fn lock(&self) -> MutexGuard<'_, DockState> {
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+fn windows_of(owners: &Owners, app: &str) -> Vec<isize> {
+    app_windows::list()
+        .into_iter()
+        .filter(|window| owners.owns(app, &window.app))
+        .map(|window| window.handle)
+        .collect()
 }
 
 fn spawn_for_click(name: &str, id: &str, work: impl FnOnce() + Send + 'static) {

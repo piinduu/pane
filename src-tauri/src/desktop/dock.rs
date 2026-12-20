@@ -6,7 +6,7 @@ use std::cell::Cell;
 use tauri::{AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize};
 use windows::Win32::Foundation::HWND;
 
-use super::appbar::{self, Edge, Placement};
+use super::appbar::{self, Edge, Placement, Reach};
 use super::monitor;
 use crate::services::apps::AppsWatch;
 
@@ -18,14 +18,14 @@ const ICON_SIZE: f64 = 48.0;
 /// Logical pixels between the dock and the bottom of the monitor, like the gap under the macOS
 /// dock. The page keeps this strip transparent (`--dock-margin` in `src/theme/tokens.css`).
 const MARGIN: f64 = 20.0;
-/// Logical pixels. More than the name of an app ever needs, and far from overflowing the rect.
-const MAX_OVERHANG: f64 = 200.0;
+/// Logical pixels. More than the previews of an app's windows ever need above the dock.
+const MAX_ABOVE: f64 = 400.0;
 
 thread_local! {
     /// Size of the dock as the page laid it out, in CSS pixels. Unknown until the page says.
     static LAID_OUT: Cell<Option<(f64, f64)>> = const { Cell::new(None) };
-    /// CSS pixels the window reaches above the dock while the page needs the room.
-    static OVERHANG: Cell<f64> = const { Cell::new(0.0) };
+    /// CSS pixels the window reaches above the dock and on each side while the page needs the room.
+    static REACH: Cell<(f64, f64)> = const { Cell::new((0.0, 0.0)) };
 }
 
 /// Registers the dock as an app bar and shows it, still empty, at the bottom of the screen.
@@ -89,7 +89,7 @@ pub fn place(app: &AppHandle) {
                 monitor::rect_of(&monitor),
                 placement(width, height, scale),
             )
-            // The overhang the window kept may be for another scale.
+            // The reach the window kept may be for another scale.
             .and_then(|()| reach(hwnd, scale));
             if let Err(error) = placed {
                 eprintln!("the dock could not be placed: {error}");
@@ -102,30 +102,32 @@ pub fn place(app: &AppHandle) {
     }
 }
 
-/// Lets the window reach `overhang` CSS pixels above the dock, for the name of the app under the
-/// mouse. Nothing is reserved for it, so it covers what is there only while the page needs it.
-pub fn set_overhang(app: &AppHandle, overhang: f64) {
-    if !valid(overhang) || overhang > MAX_OVERHANG {
-        eprintln!("the dock page asked for an impossible overhang: {overhang}");
-        return;
+/// Lets the window reach `above` CSS pixels above the dock and `sides` on each side, for the name
+/// of the app under the mouse or the previews of its windows. Nothing is reserved for it, so it
+/// covers what is there only while the page needs it. The sides stop at the edges of the monitor.
+pub fn set_reach(app: &AppHandle, above: f64, sides: f64) -> Result<(), String> {
+    if !valid(above) || above > MAX_ABOVE || !valid(sides) {
+        return Err(format!("impossible reach: {above} above, {sides} aside"));
     }
-    OVERHANG.set(overhang);
+    REACH.set((above, sides));
     let (Some(window), Some(monitor)) = (app.get_webview_window(LABEL), primary_monitor(app))
     else {
-        return;
+        return Err("the dock or its monitor is missing".into());
     };
-    // The window always has a handle on Windows.
-    let Ok(hwnd) = window.hwnd() else {
-        return;
-    };
-    if let Err(error) = reach(hwnd, monitor.scale_factor()) {
-        eprintln!("the dock could not reach above its band: {error}");
-    }
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+    reach(hwnd, monitor.scale_factor()).map_err(|error| error.to_string())
 }
 
-/// Gives the window the overhang the page last asked for, at `scale`.
+/// Gives the window the reach the page last asked for, at `scale`.
 fn reach(hwnd: HWND, scale: f64) -> windows::core::Result<()> {
-    appbar::set_overhang(hwnd, pixels(OVERHANG.get(), scale))
+    let (above, sides) = REACH.get();
+    appbar::set_reach(
+        hwnd,
+        Reach {
+            inward: pixels(above, scale),
+            sides: pixels(sides, scale),
+        },
+    )
 }
 
 /// Size in physical pixels of the icons on the primary monitor, where the dock is.

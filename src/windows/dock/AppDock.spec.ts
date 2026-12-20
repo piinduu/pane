@@ -1,8 +1,9 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref, shallowRef } from 'vue'
 import type { BackdropImage } from '@/bindings/BackdropImage'
 import type { DockApp } from '@/bindings/DockApp'
+import type { WindowPreview } from '@/bindings/WindowPreview'
 import type { Size } from '@/composables/useElementSize'
 import AppDock from './AppDock.vue'
 
@@ -22,6 +23,15 @@ vi.mock('@/composables/useElementSize', () => ({ useElementSize: () => size }))
 vi.mock('@/composables/useBackdrop', () => ({ useBackdrop: () => backdrop }))
 vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
+const windowListeners = vi.hoisted(() => new Map<string, () => void>())
+vi.mock('@tauri-apps/api/webviewWindow', () => ({
+  getCurrentWebviewWindow: () => ({
+    listen: (event: string, callback: () => void) => {
+      windowListeners.set(event, callback)
+      return Promise.resolve(() => windowListeners.delete(event))
+    },
+  }),
+}))
 
 const EDGE: DockApp = {
   id: 'MSEdge',
@@ -44,6 +54,8 @@ const CODE: DockApp = {
   pinned: false,
   running: true,
 }
+
+enableAutoUnmount(afterEach)
 
 describe('AppDock', () => {
   beforeEach(() => {
@@ -210,7 +222,7 @@ describe('AppDock', () => {
     const wrapper = mount(AppDock)
 
     await wrapper.findAll('button')[1]!.trigger('pointerenter')
-    expect(invoke).toHaveBeenCalledWith('set_dock_overhang', { overhang: 40 })
+    expect(invoke).toHaveBeenCalledWith('set_dock_reach', { above: 40, sides: 0 })
     await flushPromises()
 
     expect(wrapper.get('.dock__name').text()).toBe('Terminal')
@@ -226,7 +238,8 @@ describe('AppDock', () => {
     await buttons[1]!.trigger('pointerenter')
 
     expect(wrapper.get('.dock__name').text()).toBe('Terminal')
-    expect(invoke).toHaveBeenCalledTimes(1)
+    const calls = invoke.mock.calls as unknown as [string][]
+    expect(calls.filter(([command]) => command === 'set_dock_reach')).toHaveLength(1)
   })
 
   it('hides the name and gives the room back when the mouse leaves', async () => {
@@ -238,7 +251,7 @@ describe('AppDock', () => {
     await flushPromises()
 
     expect(wrapper.find('.dock__name').exists()).toBe(false)
-    expect(invoke).toHaveBeenLastCalledWith('set_dock_overhang', { overhang: 0 })
+    expect(invoke).toHaveBeenLastCalledWith('set_dock_reach', { above: 0, sides: 0 })
   })
 
   it('does not show a name if the mouse left before the window grew', async () => {
@@ -263,12 +276,12 @@ describe('AppDock', () => {
 
   it('waits for the reply to its latest request before showing a name', async () => {
     const replies: (() => void)[] = []
-    invoke.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          replies.push(resolve)
-        }),
-    )
+    invoke.mockImplementation(((command: string) =>
+      command === 'set_dock_reach'
+        ? new Promise<void>((resolve) => {
+            replies.push(resolve)
+          })
+        : Promise.resolve()) as never)
     const wrapper = mount(AppDock)
     const button = wrapper.findAll('button')[0]!
 
@@ -297,7 +310,181 @@ describe('AppDock', () => {
     Object.defineProperty(document, 'hidden', { value: false, configurable: true })
 
     expect(wrapper.find('.dock__name').exists()).toBe(false)
-    expect(invoke).toHaveBeenLastCalledWith('set_dock_overhang', { overhang: 0 })
+    expect(invoke).toHaveBeenLastCalledWith('set_dock_reach', { above: 0, sides: 0 })
     wrapper.unmount()
+  })
+
+  describe('previews', () => {
+    const PREVIEW: WindowPreview = {
+      window: 42,
+      title: 'pane — PowerShell',
+      width: 1600,
+      height: 900,
+      minimized: false,
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      size.value = { width: 300, height: 80 }
+      invoke.mockImplementation(((command: string) =>
+        Promise.resolve(command === 'app_previews' ? [PREVIEW] : undefined)) as never)
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    async function restOnTerminal() {
+      const wrapper = mount(AppDock)
+      await wrapper.findAll('.dock__app')[1]!.trigger('pointerenter')
+      vi.advanceTimersByTime(500)
+      await flushPromises()
+      return wrapper
+    }
+
+    it('shows the windows of a running app once the mouse rests on it', async () => {
+      const wrapper = await restOnTerminal()
+
+      expect(invoke).toHaveBeenCalledWith('app_previews', { id: TERMINAL.id })
+      expect(wrapper.get('.preview__title').text()).toBe('pane — PowerShell')
+      expect(invoke).toHaveBeenCalledWith(
+        'set_dock_reach',
+        expect.objectContaining({ above: expect.any(Number) as number }),
+      )
+      expect(wrapper.find('.previews--ready').exists()).toBe(true)
+      expect(invoke).toHaveBeenCalledWith('show_previews', {
+        places: [expect.objectContaining({ window: 42 })],
+      })
+      expect(wrapper.find('.dock__name').exists()).toBe(false)
+    })
+
+    it('does not wait for an app that is not running', async () => {
+      const wrapper = mount(AppDock)
+
+      await wrapper.findAll('.dock__app')[0]!.trigger('pointerenter')
+      vi.advanceTimersByTime(1000)
+      await flushPromises()
+
+      expect(invoke).not.toHaveBeenCalledWith('app_previews', expect.anything())
+    })
+
+    it('does not show them if the mouse moves on before it rests', async () => {
+      const wrapper = mount(AppDock)
+
+      await wrapper.findAll('.dock__app')[1]!.trigger('pointerenter')
+      vi.advanceTimersByTime(300)
+      await wrapper.findAll('.dock__app')[0]!.trigger('pointerenter')
+      vi.advanceTimersByTime(1000)
+      await flushPromises()
+
+      expect(invoke).not.toHaveBeenCalledWith('app_previews', expect.anything())
+    })
+
+    it('brings a window to the front from its preview and closes them', async () => {
+      const wrapper = await restOnTerminal()
+
+      await wrapper.get('.preview__main').trigger('click')
+      await flushPromises()
+
+      expect(invoke).toHaveBeenCalledWith('focus_preview', { handle: 42 })
+      expect(wrapper.find('.previews').exists()).toBe(false)
+      expect(invoke).toHaveBeenCalledWith('hide_previews')
+    })
+
+    it('closes a window from its preview', async () => {
+      const wrapper = await restOnTerminal()
+
+      await wrapper.get('.preview__close').trigger('click')
+
+      expect(invoke).toHaveBeenCalledWith('close_preview', { handle: 42 })
+      expect(invoke).not.toHaveBeenCalledWith('focus_preview', expect.anything())
+    })
+
+    it('stays while the mouse crosses from the icon to the previews', async () => {
+      const wrapper = await restOnTerminal()
+
+      await wrapper.get('nav').trigger('pointerleave')
+      vi.advanceTimersByTime(100)
+      await wrapper.get('.previews').trigger('pointerenter')
+      vi.advanceTimersByTime(1000)
+      await flushPromises()
+
+      expect(wrapper.find('.previews').exists()).toBe(true)
+    })
+
+    it('closes once the mouse has left the dock and the previews', async () => {
+      const wrapper = await restOnTerminal()
+
+      await wrapper.get('nav').trigger('pointerleave')
+      vi.advanceTimersByTime(300)
+      await flushPromises()
+
+      expect(wrapper.find('.previews').exists()).toBe(false)
+      // Before the window shrinks, or they would show over the dock for a moment.
+      const calls = invoke.mock.calls as unknown as [string, unknown][]
+      const shrink = calls.findIndex(
+        ([command, args]) =>
+          command === 'set_dock_reach' && JSON.stringify(args) === '{"above":0,"sides":0}',
+      )
+      const shown = calls.map(([command]) => command).lastIndexOf('show_previews')
+      const hidden = calls.findIndex(([command], i) => command === 'hide_previews' && i > shown)
+      expect(shrink).toBeGreaterThan(-1)
+      expect(hidden).toBeGreaterThan(-1)
+      expect(hidden).toBeLessThan(shrink)
+    })
+
+    it('reads the windows again when one opens or closes', async () => {
+      const wrapper = await restOnTerminal()
+      const second = { ...PREVIEW, window: 43, title: 'pane — Claude' }
+
+      invoke.mockImplementation(((command: string) =>
+        Promise.resolve(command === 'app_previews' ? [PREVIEW, second] : undefined)) as never)
+      windowListeners.get('dock-windows-changed')!()
+      await flushPromises()
+
+      expect(wrapper.findAll('.preview__title').map((title) => title.text())).toEqual([
+        'pane — PowerShell',
+        'pane — Claude',
+      ])
+    })
+
+    it('forgets the app under the mouse when its last window closes from under it', async () => {
+      const wrapper = await restOnTerminal()
+      await wrapper.get('.previews').trigger('pointerenter')
+
+      invoke.mockImplementation(((command: string) =>
+        Promise.resolve(command === 'app_previews' ? [] : undefined)) as never)
+      windowListeners.get('dock-windows-changed')!()
+      await flushPromises()
+
+      expect(wrapper.find('.dock__app--lifted').exists()).toBe(false)
+      expect(invoke).toHaveBeenLastCalledWith('set_dock_reach', { above: 0, sides: 0 })
+    })
+
+    it('keeps the window grown while it moves to the next running app', async () => {
+      apps.value = [EDGE, TERMINAL, CODE]
+      const wrapper = await restOnTerminal()
+      const before = invoke.mock.calls.length
+
+      await wrapper.findAll('.dock__app')[2]!.trigger('pointerenter')
+      await flushPromises()
+
+      const asked = (invoke.mock.calls.slice(before) as unknown as [string, unknown][])
+        .filter(([command]) => command === 'set_dock_reach')
+        .map(([, room]) => room as { above: number })
+      expect(asked.every((room) => room.above > 40)).toBe(true)
+      expect(wrapper.find('.dock__name').exists()).toBe(false)
+    })
+
+    it('closes when the app has no window left', async () => {
+      const wrapper = await restOnTerminal()
+
+      invoke.mockImplementation(((command: string) =>
+        Promise.resolve(command === 'app_previews' ? [] : undefined)) as never)
+      windowListeners.get('dock-windows-changed')!()
+      await flushPromises()
+
+      expect(wrapper.find('.previews').exists()).toBe(false)
+    })
   })
 })
