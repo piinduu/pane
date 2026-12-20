@@ -24,8 +24,9 @@ const MAX_ABOVE: f64 = 400.0;
 thread_local! {
     /// Size of the dock as the page laid it out, in CSS pixels. Unknown until the page says.
     static LAID_OUT: Cell<Option<(f64, f64)>> = const { Cell::new(None) };
-    /// CSS pixels the window reaches above the dock and on each side while the page needs the room.
-    static REACH: Cell<(f64, f64)> = const { Cell::new((0.0, 0.0)) };
+    /// CSS pixels the window reaches above the dock and on each side, and whether that room is
+    /// clipped away.
+    static REACH: Cell<(f64, f64, bool)> = const { Cell::new((0.0, 0.0, false)) };
 }
 
 /// Registers the dock as an app bar and shows it, still empty, at the bottom of the screen.
@@ -103,13 +104,14 @@ pub fn place(app: &AppHandle) {
 }
 
 /// Lets the window reach `above` CSS pixels above the dock and `sides` on each side, for the name
-/// of the app under the mouse or the previews of its windows. Nothing is reserved for it, so it
-/// covers what is there only while the page needs it. The sides stop at the edges of the monitor.
-pub fn set_reach(app: &AppHandle, above: f64, sides: f64) -> Result<(), String> {
+/// of the app under the mouse or the previews of its windows. Nothing is reserved for it, so while
+/// the page shows nothing there it is `clipped` away and covers nothing. The sides stop at the
+/// edges of the monitor.
+pub fn set_reach(app: &AppHandle, above: f64, sides: f64, clipped: bool) -> Result<(), String> {
     if !valid(above) || above > MAX_ABOVE || !valid(sides) {
         return Err(format!("impossible reach: {above} above, {sides} aside"));
     }
-    REACH.set((above, sides));
+    REACH.set((above, sides, clipped));
     let (Some(window), Some(monitor)) = (app.get_webview_window(LABEL), primary_monitor(app))
     else {
         return Err("the dock or its monitor is missing".into());
@@ -120,12 +122,13 @@ pub fn set_reach(app: &AppHandle, above: f64, sides: f64) -> Result<(), String> 
 
 /// Gives the window the reach the page last asked for, at `scale`.
 fn reach(hwnd: HWND, scale: f64) -> windows::core::Result<()> {
-    let (above, sides) = REACH.get();
+    let (above, sides, clipped) = REACH.get();
     appbar::set_reach(
         hwnd,
         Reach {
             inward: pixels(above, scale),
             sides: pixels(sides, scale),
+            clipped,
         },
     )
 }

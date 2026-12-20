@@ -73,9 +73,10 @@ pub fn set_dock_reach(
     window: WebviewWindow,
     above: f64,
     sides: f64,
+    clipped: bool,
 ) -> Result<(), String> {
     only_dock(&window)?;
-    dock::set_reach(&app, above, sides)
+    dock::set_reach(&app, above, sides, clipped)
 }
 
 /// The windows of a dock app, for their previews.
