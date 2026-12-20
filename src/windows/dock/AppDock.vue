@@ -131,8 +131,7 @@ function closePreviews() {
 }
 
 // Start opens just above the dock, where its name would show under it, so the name hides until
-// the mouse leaves. The window keeps its size: shrinking under the mouse, it makes the page hear
-// the mouse leave and enter again.
+// the mouse leaves.
 const startOpened = ref(false)
 function openStart() {
   startOpened.value = true
@@ -184,13 +183,16 @@ interface Room {
   for: 'none' | 'name' | 'previews'
   above: number
   sides: number
+  clipped: boolean
 }
 
-// The room past the dock covers whatever is there, so the window only has it while the page
-// shows something in it. While previews are laid out it keeps the room it had, so it does not
-// shrink in between: from the name to the previews, or from one app's previews to the next.
-const NO_ROOM: Room = { for: 'none', above: 0, sides: 0 }
-const wantedRoom = computed<Room>((previous = NO_ROOM) => {
+// The window always keeps the room for a name, and Rust clips it away while there is none, so it
+// covers nothing: a window that resizes under the mouse makes the page hear it leave and enter
+// again, and the dock would bob up and down. While previews are laid out it keeps the room it had,
+// so it does not shrink in between: from the name to the previews, or from one app's previews to
+// the next.
+const IDLE_ROOM: Room = { for: 'none', above: NAME_ROOM, sides: 0, clipped: true }
+const wantedRoom = computed<Room>((previous = IDLE_ROOM) => {
   if (previewKey.value !== null) {
     if (!previewLayout.value || !previewSize.value || !size.value) {
       return { ...previous, for: 'none' }
@@ -200,12 +202,15 @@ const wantedRoom = computed<Room>((previous = NO_ROOM) => {
       for: 'previews',
       above: Math.ceil(above),
       sides: Math.ceil(sidesFor(left, previewSize.value.width, size.value.width, PREVIEW_ROOM)),
+      clipped: false,
     }
   }
-  return pointing.value ? { for: 'name', above: NAME_ROOM, sides: 0 } : NO_ROOM
+  return pointing.value && !startOpened.value
+    ? { for: 'name', above: NAME_ROOM, sides: 0, clipped: false }
+    : IDLE_ROOM
 })
-const roomKey = (room: Room) => `${room.for}:${room.above}:${room.sides}`
-const sizeKey = (room: Room) => `${room.above}:${room.sides}`
+const roomKey = (room: Room) => `${room.for}:${reachKey(room)}`
+const reachKey = (room: Room) => `${room.above}:${room.sides}:${room.clipped}`
 
 // What the window has grown to. What shows in the room waits for it, or it would show cut off by
 // the edges of the window for a moment. Only the reply to the latest request counts: an older one
@@ -216,13 +221,13 @@ watch(
   () => roomKey(wantedRoom.value),
   (key, before) => {
     const room = wantedRoom.value
-    if (before !== undefined && sizeKey(room) === before.slice(before.indexOf(':') + 1)) {
+    if (before !== undefined && reachKey(room) === before.slice(before.indexOf(':') + 1)) {
       grantedRoom.value = key
       return
     }
     const request = ++latestRequest
     hidePreviews()
-    invoke('set_dock_reach', { above: room.above, sides: room.sides })
+    invoke('set_dock_reach', { above: room.above, sides: room.sides, clipped: room.clipped })
       .then(() => {
         if (request === latestRequest) {
           grantedRoom.value = roomKey(room)
@@ -232,6 +237,7 @@ watch(
         console.error('the dock could not change its room around it:', error)
       })
   },
+  { immediate: true },
 )
 const granted = (kind: Room['for']) =>
   wantedRoom.value.for === kind && grantedRoom.value === roomKey(wantedRoom.value)
@@ -241,7 +247,7 @@ const hoveredName = computed(() => {
     return undefined
   }
   if (hoveredKey.value === START) {
-    return startOpened.value ? undefined : START_NAME
+    return START_NAME
   }
   return hoveredApp.value?.name
 })

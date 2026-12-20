@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, SetWindowRgn};
 use windows::Win32::UI::Shell::{
     ABE_BOTTOM, ABE_TOP, ABM_ACTIVATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
     ABM_WINDOWPOSCHANGED, ABN_FULLSCREENAPP, ABN_POSCHANGED, APPBARDATA, DefSubclassProc,
@@ -115,11 +116,13 @@ impl Placement {
 }
 
 /// Pixels a bar's window reaches past its band, which are not reserved for it: `inward` from its
-/// edge into the screen and `sides` on each side.
+/// edge into the screen and `sides` on each side. A `clipped` window keeps its size but shows and
+/// takes clicks only in its band.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Reach {
     pub inward: i32,
     pub sides: i32,
+    pub clipped: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -135,6 +138,18 @@ impl Dock {
     fn shown(self) -> RECT {
         self.placement
             .reach(self.window, self.requested, self.reach)
+    }
+
+    /// The band, in the coordinates of the window that reaches past it, when the window is
+    /// clipped to it.
+    fn clip(self) -> Option<RECT> {
+        let shown = self.shown();
+        self.reach.clipped.then_some(RECT {
+            left: self.window.left - shown.left,
+            top: self.window.top - shown.top,
+            right: self.window.right - shown.left,
+            bottom: self.window.bottom - shown.top,
+        })
     }
 }
 
@@ -164,12 +179,12 @@ pub fn window(hwnd: HWND) -> Option<RECT> {
 /// Lets the bar's window reach past its band, over whatever is there, without reserving it. The
 /// band and the work area stay as they are.
 pub fn set_reach(hwnd: HWND, reach: Reach) -> windows::core::Result<()> {
-    let Some(dock) = dock(hwnd).filter(|dock| dock.reach != reach) else {
+    let Some(before) = dock(hwnd).filter(|dock| dock.reach != reach) else {
         return Ok(());
     };
-    let dock = Dock { reach, ..dock };
+    let dock = Dock { reach, ..before };
     set_dock(hwnd, Some(dock));
-    move_window(hwnd, dock.shown())
+    move_and_clip(hwnd, Some(before), dock)
 }
 
 /// Reserves the bar's band on `monitor` and moves its window there.
@@ -195,7 +210,8 @@ fn apply_dock(
     unsafe { SHAppBarMessage(ABM_QUERYPOS, &mut abd) };
     placement.fit(&mut abd.rc);
     let requested = abd.rc;
-    let reach = dock(hwnd).map(|dock| dock.reach).unwrap_or_default();
+    let before = dock(hwnd);
+    let reach = before.map(|dock| dock.reach).unwrap_or_default();
     if !force
         && dock(hwnd).is_some_and(|dock| dock.placement == placement && dock.requested == requested)
     {
@@ -219,7 +235,36 @@ fn apply_dock(
         reach,
     };
     set_dock(hwnd, Some(dock));
+    move_and_clip(hwnd, before, dock)
+}
+
+// The region is in the coordinates of the window, so it changes before the window moves: after,
+// the old one would cut the moved window for a moment.
+fn move_and_clip(hwnd: HWND, before: Option<Dock>, dock: Dock) -> windows::core::Result<()> {
+    let clip = dock.clip();
+    if clip != before.and_then(Dock::clip) {
+        set_region(hwnd, clip)?;
+    }
     move_window(hwnd, dock.shown())
+}
+
+fn set_region(hwnd: HWND, clip: Option<RECT>) -> windows::core::Result<()> {
+    let Some(rect) = clip else {
+        unsafe { SetWindowRgn(hwnd, None, true) };
+        return Ok(());
+    };
+    let region = unsafe { CreateRectRgn(rect.left, rect.top, rect.right, rect.bottom) };
+    if region.is_invalid() {
+        return Err(windows::core::Error::from_thread());
+    }
+    // Once set, the region belongs to the system.
+    if unsafe { SetWindowRgn(hwnd, Some(region), true) } == 0 {
+        unsafe {
+            let _ = DeleteObject(region.into());
+        }
+        return Err(windows::core::Error::from_thread());
+    }
+    Ok(())
 }
 
 fn move_window(hwnd: HWND, rect: RECT) -> windows::core::Result<()> {
@@ -499,7 +544,7 @@ mod tests {
 
         let inward = Reach {
             inward: 40,
-            sides: 0,
+            ..Reach::default()
         };
 
         assert_eq!(
@@ -529,6 +574,7 @@ mod tests {
         let reach = Reach {
             inward: 200,
             sides: 150,
+            clipped: false,
         };
 
         assert_eq!(
@@ -551,13 +597,47 @@ mod tests {
             width: Some(320),
         };
         let reach = Reach {
-            inward: 0,
             sides: 5000,
+            ..Reach::default()
         };
 
         assert_eq!(
             sides(bottom.reach(window, MONITOR, reach)),
             (0, 1012, 1920, 1080)
         );
+    }
+
+    #[test]
+    fn a_clipped_window_keeps_only_its_band() {
+        let window = RECT {
+            left: 800,
+            top: 1012,
+            right: 1120,
+            bottom: 1080,
+        };
+        let dock = Dock {
+            placement: Placement {
+                edge: Edge::Bottom,
+                thickness: 68,
+                width: Some(320),
+            },
+            requested: MONITOR,
+            window,
+            reach: Reach {
+                inward: 40,
+                sides: 10,
+                clipped: true,
+            },
+        };
+
+        assert_eq!(dock.clip().map(sides), Some((10, 40, 330, 108)));
+        let unclipped = Dock {
+            reach: Reach {
+                clipped: false,
+                ..dock.reach
+            },
+            ..dock
+        };
+        assert_eq!(unclipped.clip(), None);
     }
 }
