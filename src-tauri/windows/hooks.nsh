@@ -1,4 +1,5 @@
-; Pane turns autostart on by itself, and the uninstaller does not know about that entry.
+; Pane turns autostart on by itself, as a scheduled task the uninstaller does not know about.
 !macro NSIS_HOOK_POSTUNINSTALL
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+  nsExec::Exec 'schtasks /Delete /TN "${PRODUCTNAME}" /F'
+  Pop $0
 !macroend
