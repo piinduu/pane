@@ -1,6 +1,7 @@
 //! Starting Pane when the user signs in, as `general.autostart` in `config.toml` says. The file
 //! decides: if it asks for autostart and the task is not there, Pane makes it, and if it does
-//! not ask, Pane removes it.
+//! not ask, Pane removes it. A task that is there is left as it is, so what the user changed in
+//! the Task Scheduler stays, and a copy of Pane run from another folder does not take it over.
 //!
 //! It is a scheduled task and not an entry of the `Run` key: Windows starts those a while after
 //! the desktop appears, one after another, and measured here that put Pane about 27 seconds
@@ -10,39 +11,51 @@ use std::fs;
 use std::io;
 use std::os::windows::process::CommandExt;
 use std::process::Command;
-use std::sync::{Mutex, PoisonError};
+use std::sync::OnceLock;
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 const TASK_NAME: &str = "Pane";
 
-/// What the task was last made to be, so that a save that changes something else leaves it alone.
-static APPLIED: Mutex<Option<bool>> = Mutex::new(None);
+static WORKER: OnceLock<Option<Sender<bool>>> = OnceLock::new();
 
-/// Makes the task match `enabled`. The first time it also writes the task again when it should
-/// be there, so that it points to the Pane that is running. A development build would register
-/// the debug executable, so it does nothing.
+/// Makes the task match `enabled`. A development build would register the debug executable, so it
+/// does nothing.
 pub fn apply(enabled: bool) {
     if cfg!(debug_assertions) {
         return;
     }
-    // Off the caller's thread: `schtasks` takes a moment, and the caller may be starting Pane.
-    let spawned = thread::Builder::new()
-        .name("autostart".into())
-        .spawn(move || apply_with(&APPLIED, enabled, set_task));
-    if let Err(error) = spawned {
-        eprintln!("autostart could not be changed: {error}");
+    // On a thread of its own: `schtasks` takes a moment, and the caller may be starting Pane.
+    let worker = WORKER.get_or_init(|| {
+        let (sender, receiver) = mpsc::channel();
+        thread::Builder::new()
+            .name("autostart".into())
+            .spawn(move || run(&receiver, set_task))
+            .inspect_err(|error| eprintln!("autostart could not be changed: {error}"))
+            .ok()
+            .map(|_| sender)
+    });
+    if let Some(sender) = worker {
+        let _ = sender.send(enabled);
     }
 }
 
-// Holds the lock while it works, so two quick saves end with the last one.
-fn apply_with(
-    applied: &Mutex<Option<bool>>,
-    enabled: bool,
-    set: impl FnOnce(bool) -> io::Result<()>,
-) {
-    let mut applied = applied.lock().unwrap_or_else(PoisonError::into_inner);
+/// Applies what it is told, in order. Saves that pile up while it works count as the last one.
+fn run(requests: &Receiver<bool>, mut set: impl FnMut(bool) -> io::Result<()>) {
+    let mut applied = None;
+    while let Ok(mut enabled) = requests.recv() {
+        while let Ok(next) = requests.try_recv() {
+            enabled = next;
+        }
+        apply_with(&mut applied, enabled, &mut set);
+    }
+}
+
+/// What the task was last made to be is in `applied`, so that a save that changes something else
+/// leaves it alone.
+fn apply_with(applied: &mut Option<bool>, enabled: bool, set: impl FnOnce(bool) -> io::Result<()>) {
     if *applied == Some(enabled) {
         return;
     }
@@ -54,7 +67,11 @@ fn apply_with(
 
 fn set_task(enabled: bool) -> io::Result<()> {
     if enabled {
-        create_task()
+        if task_exists()? {
+            Ok(())
+        } else {
+            create_task()
+        }
     } else {
         delete_task()
     }
@@ -160,31 +177,31 @@ fn escape(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
     use super::*;
 
     #[test]
     fn the_first_save_sets_the_task() {
-        let applied = Mutex::new(None);
+        let mut applied = None;
         let calls = Cell::new(0);
 
-        apply_with(&applied, true, |enabled| {
+        apply_with(&mut applied, true, |enabled| {
             assert!(enabled);
             calls.set(calls.get() + 1);
             Ok(())
         });
 
         assert_eq!(calls.get(), 1);
-        assert_eq!(*applied.lock().unwrap(), Some(true));
+        assert_eq!(applied, Some(true));
     }
 
     #[test]
     fn a_save_that_leaves_it_as_it_was_does_not_touch_the_task() {
-        let applied = Mutex::new(Some(true));
+        let mut applied = Some(true);
         let calls = Cell::new(0);
 
-        apply_with(&applied, true, |_| {
+        apply_with(&mut applied, true, |_| {
             calls.set(calls.get() + 1);
             Ok(())
         });
@@ -194,26 +211,43 @@ mod tests {
 
     #[test]
     fn turning_it_off_after_it_was_on_removes_the_task() {
-        let applied = Mutex::new(Some(true));
+        let mut applied = Some(true);
         let calls = Cell::new(0);
 
-        apply_with(&applied, false, |enabled| {
+        apply_with(&mut applied, false, |enabled| {
             assert!(!enabled);
             calls.set(calls.get() + 1);
             Ok(())
         });
 
         assert_eq!(calls.get(), 1);
-        assert_eq!(*applied.lock().unwrap(), Some(false));
+        assert_eq!(applied, Some(false));
     }
 
     #[test]
     fn a_failure_is_tried_again_on_the_next_save() {
-        let applied = Mutex::new(None);
+        let mut applied = None;
 
-        apply_with(&applied, true, |_| Err(io::Error::other("denied")));
+        apply_with(&mut applied, true, |_| Err(io::Error::other("denied")));
 
-        assert_eq!(*applied.lock().unwrap(), None);
+        assert_eq!(applied, None);
+    }
+
+    #[test]
+    fn saves_that_pile_up_count_as_the_last_one() {
+        let (sender, receiver) = mpsc::channel();
+        sender.send(true).unwrap();
+        sender.send(false).unwrap();
+        sender.send(true).unwrap();
+        drop(sender);
+        let calls = RefCell::new(Vec::new());
+
+        run(&receiver, |enabled| {
+            calls.borrow_mut().push(enabled);
+            Ok(())
+        });
+
+        assert_eq!(*calls.borrow(), [true]);
     }
 
     #[test]
