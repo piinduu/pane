@@ -46,7 +46,6 @@ fn apply_with(
     if *applied == Some(enabled) {
         return;
     }
-    // Not recorded on failure, so the next save tries again.
     match set(enabled) {
         Ok(()) => *applied = Some(enabled),
         Err(error) => eprintln!("autostart could not be changed: {error}"),

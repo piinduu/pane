@@ -2,6 +2,8 @@ mod commands;
 mod desktop;
 mod services;
 
+use std::path::PathBuf;
+
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
 use desktop::dock;
@@ -230,13 +232,19 @@ fn watch_appearance(app: &AppHandle) {
     }
 }
 
-fn watch_settings(app: &AppHandle) {
-    let path = match app.path().app_config_dir() {
-        Ok(dir) => dir.join(config::FILE_NAME),
+fn config_path(app: &AppHandle) -> Option<PathBuf> {
+    match app.path().app_config_dir() {
+        Ok(dir) => Some(dir.join(config::FILE_NAME)),
         Err(error) => {
             eprintln!("the settings folder is unknown: {error}");
-            return;
+            None
         }
+    }
+}
+
+fn watch_settings(app: &AppHandle) {
+    let Some(path) = config_path(app) else {
+        return;
     };
     let handle = app.clone();
     let started = SettingsWatch::start(path, move |settings| {
@@ -255,12 +263,8 @@ fn watch_settings(app: &AppHandle) {
 }
 
 fn watch_apps(app: &AppHandle) {
-    let path = match app.path().app_config_dir() {
-        Ok(dir) => dir.join(config::FILE_NAME),
-        Err(error) => {
-            eprintln!("the settings folder is unknown: {error}");
-            return;
-        }
+    let Some(path) = config_path(app) else {
+        return;
     };
     let emitter = app.clone();
     let windows_emitter = app.clone();

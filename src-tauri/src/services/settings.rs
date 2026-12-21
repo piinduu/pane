@@ -12,7 +12,6 @@ use ts_rs::TS;
 
 use super::config::{self, Config, Glass, Widget};
 
-/// The settings that Pane acts on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub autostart: bool,

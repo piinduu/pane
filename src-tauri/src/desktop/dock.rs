@@ -30,8 +30,9 @@ const ABOVE: f64 = 400.0;
 const FULL_SIZE_HEIGHT: f64 = 1440.0;
 /// How small the dock gets on a short monitor, as a share of its full size.
 const SMALLEST: f64 = 0.7;
-/// What the user can make of the size the dock gets from its monitor, at most and at least.
-const USER_SIZES: (f64, f64) = (0.5, 1.5);
+/// What the user can make of the size the dock gets from its monitor, at least and at most.
+const USER_SIZE_MIN: f64 = 0.5;
+const USER_SIZE_MAX: f64 = 1.5;
 /// Tells the page how big to draw the dock, as a share of its full size.
 const SCALE_EVENT: &str = "dock-scale-changed";
 
@@ -151,7 +152,7 @@ fn size_on(monitor: &Monitor) -> f64 {
 /// Anything that is not a number leaves it as it is.
 pub fn set_user_size(app: &AppHandle, factor: f64) {
     let factor = if factor.is_finite() {
-        factor.clamp(USER_SIZES.0, USER_SIZES.1)
+        factor.clamp(USER_SIZE_MIN, USER_SIZE_MAX)
     } else {
         1.0
     };
@@ -164,7 +165,7 @@ pub fn set_user_size(app: &AppHandle, factor: f64) {
 
 /// A short screen gets a smaller dock, in the same proportion as the screen, so that it takes the
 /// same share of the height as on a 1440p one. Keeping the icons the same size in millimetres
-/// would leave them looking big on a small screen. `user` is what the user asks on top of that.
+/// would leave them looking big on a small screen.
 /// The icons stay a whole number of pixels.
 fn size_for(logical_height: f64, user: f64) -> f64 {
     let share = (logical_height / FULL_SIZE_HEIGHT).clamp(SMALLEST, 1.0) * user;
