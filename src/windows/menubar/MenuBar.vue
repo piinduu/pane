@@ -14,7 +14,7 @@ import ControlCenterWidget from './ControlCenterWidget.vue'
 import VolumeWidget from './VolumeWidget.vue'
 
 const WIDGETS: Record<Widget, Component> = {
-  'tray-icons': HiddenIconsWidget,
+  'hidden-icons': HiddenIconsWidget,
   music: NowPlayingWidget,
   network: NetworkWidget,
   volume: VolumeWidget,

@@ -3,4 +3,4 @@
 /**
  * A widget of the menu bar, other than the clock.
  */
-export type Widget = "tray-icons" | "music" | "network" | "volume" | "battery" | "control-center";
+export type Widget = "hidden-icons" | "music" | "network" | "volume" | "battery" | "control-center";

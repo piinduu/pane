@@ -45,7 +45,7 @@ hide_in_fullscreen = true    # hide the bars on a monitor that a fullscreen app 
 
 [menubar]
 # From left to right, before the clock, which is always last.
-widgets = ["tray-icons", "music", "network", "volume", "battery", "control-center"]
+widgets = ["hidden-icons", "music", "network", "volume", "battery", "control-center"]
 
 [theme]
 glass = "auto"               # "off" draws solid bars and panels

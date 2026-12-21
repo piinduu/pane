@@ -33,8 +33,9 @@ hide_in_fullscreen = true
 
 [menubar]
 # What the menu bar shows to the right, from left to right. The clock is always last.
-# Choose from: "tray-icons", "music", "network", "volume", "battery", "control-center".
-widgets = ["tray-icons", "music", "network", "volume", "battery", "control-center"]
+# Keep "music" before the icons that have a fixed width: its width changes with the song.
+# Choose from: "hidden-icons", "music", "network", "volume", "battery", "control-center".
+widgets = ["hidden-icons", "music", "network", "volume", "battery", "control-center"]
 
 [theme]
 # "auto" draws glass from the wallpaper unless Windows has transparency off or energy saver on.
@@ -67,7 +68,8 @@ app = "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"
 app = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel"
 "#;
 
-// Unknown keys are allowed at the top levels, so a file written for a newer Pane still loads.
+// Unknown sections are allowed, so a file written for a newer Pane still loads. Unknown keys
+// inside a section are errors: a misspelt key would otherwise be taken for the default.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -78,7 +80,7 @@ pub struct Config {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct General {
     pub autostart: bool,
     pub hide_in_fullscreen: bool,
@@ -94,7 +96,7 @@ impl Default for General {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Dock {
     pub apps: Vec<PinnedApp>,
     pub size: f64,
@@ -110,7 +112,7 @@ impl Default for Dock {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Menubar {
     pub widgets: Vec<Widget>,
 }
@@ -119,7 +121,7 @@ impl Default for Menubar {
     fn default() -> Self {
         Self {
             widgets: vec![
-                Widget::TrayIcons,
+                Widget::HiddenIcons,
                 Widget::Music,
                 Widget::Network,
                 Widget::Volume,
@@ -135,7 +137,7 @@ impl Default for Menubar {
 #[serde(rename_all = "kebab-case")]
 #[ts(export, rename_all = "kebab-case")]
 pub enum Widget {
-    TrayIcons,
+    HiddenIcons,
     Music,
     Network,
     Volume,
@@ -144,7 +146,7 @@ pub enum Widget {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Theme {
     pub glass: Glass,
 }
@@ -373,6 +375,19 @@ mod tests {
         );
 
         assert!(matches!(result, Err(Error::Parse(_))));
+    }
+
+    #[test]
+    fn a_misspelt_key_in_a_section_is_an_error() {
+        for text in [
+            "[general]\nautostrat = false",
+            "[general]\nhide_in_fullscren = false",
+            "[dock]\nsise = 0.8",
+            "[menubar]\nwidget = []",
+            "[theme]\nglas = \"off\"",
+        ] {
+            assert!(matches!(parse(text), Err(Error::Parse(_))), "{text}");
+        }
     }
 
     #[test]
