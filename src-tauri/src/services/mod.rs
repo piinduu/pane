@@ -15,6 +15,7 @@ mod keys;
 pub mod media;
 pub mod network;
 pub mod pages;
+pub mod power;
 pub mod radios;
 pub mod settings;
 mod shell;
