@@ -21,6 +21,7 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
+use crate::services::settings::Settings;
 use crate::services::wallpaper;
 
 pub use backdrop::Backdrops;
@@ -70,6 +71,17 @@ pub fn setup(app: &AppHandle) {
     watch_wallpaper(app);
     dock::setup(app, DOCK_EVENTS);
     sync_monitors();
+}
+
+/// Puts what the user chose into effect. Called from the thread that reads the file, and again
+/// whenever it changes.
+pub fn apply_settings(app: &AppHandle, settings: Settings) {
+    let handle = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || {
+        dock::set_user_size(&handle, settings.dock_size);
+    }) {
+        eprintln!("the settings could not be applied: {error}");
+    }
 }
 
 /// Shows or hides a window together with its WebView. Hiding only the window leaves WebView2

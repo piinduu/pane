@@ -30,6 +30,8 @@ const ABOVE: f64 = 400.0;
 const FULL_SIZE_HEIGHT: f64 = 1440.0;
 /// How small the dock gets on a short monitor, as a share of its full size.
 const SMALLEST: f64 = 0.7;
+/// What the user can make of the size the dock gets from its monitor, at most and at least.
+const USER_SIZES: (f64, f64) = (0.5, 1.5);
 /// Tells the page how big to draw the dock, as a share of its full size.
 const SCALE_EVENT: &str = "dock-scale-changed";
 
@@ -52,6 +54,8 @@ thread_local! {
     static PLACED_ON: Cell<Option<RECT>> = const { Cell::new(None) };
     /// The monitor the user last called the dock to. The primary one until then.
     static PREFERRED: Cell<Option<RECT>> = const { Cell::new(None) };
+    /// What `dock.size` in `config.toml` makes of the size the monitor gives the dock.
+    static USER_SIZE: Cell<f64> = const { Cell::new(1.0) };
     /// The size the page was last told to draw the dock at.
     static SCALE_SENT: Cell<Option<f64>> = const { Cell::new(None) };
 }
@@ -137,14 +141,33 @@ pub fn size(app: &AppHandle) -> f64 {
 }
 
 fn size_on(monitor: &Monitor) -> f64 {
-    size_for(f64::from(monitor.size().height) / monitor.scale_factor())
+    size_for(
+        f64::from(monitor.size().height) / monitor.scale_factor(),
+        USER_SIZE.get(),
+    )
+}
+
+/// Draws the dock `factor` times as big as its monitor would, or as small, within what makes sense.
+/// Anything that is not a number leaves it as it is.
+pub fn set_user_size(app: &AppHandle, factor: f64) {
+    let factor = if factor.is_finite() {
+        factor.clamp(USER_SIZES.0, USER_SIZES.1)
+    } else {
+        1.0
+    };
+    if USER_SIZE.replace(factor) == factor {
+        return;
+    }
+    place(app);
+    backdrop::refresh_dock(app);
 }
 
 /// A short screen gets a smaller dock, in the same proportion as the screen, so that it takes the
 /// same share of the height as on a 1440p one. Keeping the icons the same size in millimetres
-/// would leave them looking big on a small screen. The icons stay a whole number of pixels.
-fn size_for(logical_height: f64) -> f64 {
-    let share = (logical_height / FULL_SIZE_HEIGHT).clamp(SMALLEST, 1.0);
+/// would leave them looking big on a small screen. `user` is what the user asks on top of that.
+/// The icons stay a whole number of pixels.
+fn size_for(logical_height: f64, user: f64) -> f64 {
+    let share = (logical_height / FULL_SIZE_HEIGHT).clamp(SMALLEST, 1.0) * user;
     (ICON_SIZE * share).round() / ICON_SIZE
 }
 
@@ -459,18 +482,25 @@ mod tests {
 
     #[test]
     fn a_tall_monitor_gets_the_dock_at_full_size() {
-        assert_eq!(size_for(1440.0), 1.0);
-        assert_eq!(size_for(2160.0), 1.0);
+        assert_eq!(size_for(1440.0, 1.0), 1.0);
+        assert_eq!(size_for(2160.0, 1.0), 1.0);
     }
 
     #[test]
     fn a_1080p_monitor_gets_icons_of_36_pixels() {
-        assert_eq!(ICON_SIZE * size_for(1080.0), 36.0);
+        assert_eq!(ICON_SIZE * size_for(1080.0, 1.0), 36.0);
     }
 
     #[test]
     fn the_dock_does_not_shrink_past_the_smallest() {
-        assert!(size_for(400.0) >= SMALLEST - 0.01);
+        assert!(size_for(400.0, 1.0) >= SMALLEST - 0.01);
+    }
+
+    #[test]
+    fn the_user_scales_what_the_monitor_gives() {
+        assert_eq!(ICON_SIZE * size_for(1440.0, 0.75), 36.0);
+        assert_eq!(ICON_SIZE * size_for(1080.0, 1.25), 45.0);
+        assert_eq!(size_for(1440.0, 1.5), 1.5);
     }
 
     #[test]
