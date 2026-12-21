@@ -10,7 +10,7 @@ const root = useTemplateRef('root')
   <!-- A press here must not reach the bar, which closes the flyout on any other press. -->
   <button
     ref="root"
-    class="bar-button bar-button--icon"
+    class="bar-button bar-button--icon pane-menu-button"
     aria-label="Pane menu"
     aria-haspopup="menu"
     @pointerdown.stop
@@ -19,3 +19,10 @@ const root = useTemplateRef('root')
     <PaneIcon />
   </button>
 </template>
+
+<style scoped>
+.pane-menu-button {
+  width: 32px;
+  font-size: 20px;
+}
+</style>
