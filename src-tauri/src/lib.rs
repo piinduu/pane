@@ -15,6 +15,7 @@ use services::config;
 use services::media::MediaWatch;
 use services::network::NetworkWatch;
 use services::radios::RadiosWatch;
+use services::settings::SettingsWatch;
 use services::system::GlassWatch;
 
 const APPEARANCE_EVENT: &str = "appearance-changed";
@@ -25,6 +26,7 @@ const GLASS_EVENT: &str = "glass-changed";
 const MEDIA_EVENT: &str = "media-changed";
 const NETWORK_EVENT: &str = "network-changed";
 const RADIOS_EVENT: &str = "radios-changed";
+const SETTINGS_EVENT: &str = "settings-changed";
 const VOLUME_EVENT: &str = "volume-changed";
 
 pub fn run() {
@@ -54,6 +56,7 @@ pub fn run() {
             commands::focus_preview,
             commands::grow_flyout,
             commands::glass_allowed,
+            commands::settings,
             commands::hide_previews,
             commands::launch_app,
             commands::media_action,
@@ -109,6 +112,7 @@ pub fn run() {
             watch_battery(app.handle());
             watch_radios(app.handle());
             watch_appearance(app.handle());
+            watch_settings(app.handle());
             watch_apps(app.handle());
             autostart::enable_on_first_run(app.handle());
             Ok(())
@@ -224,6 +228,28 @@ fn watch_appearance(app: &AppHandle) {
             app.manage(watch);
         }
         Err(error) => eprintln!("the appearance cannot be followed: {error}"),
+    }
+}
+
+fn watch_settings(app: &AppHandle) {
+    let path = match app.path().app_config_dir() {
+        Ok(dir) => dir.join(config::FILE_NAME),
+        Err(error) => {
+            eprintln!("the settings folder is unknown: {error}");
+            return;
+        }
+    };
+    let emitter = app.clone();
+    let started = SettingsWatch::start(path, move |settings| {
+        if let Err(error) = emitter.emit(SETTINGS_EVENT, settings.page()) {
+            eprintln!("the settings could not be sent: {error}");
+        }
+    });
+    match started {
+        Ok(watch) => {
+            app.manage(watch);
+        }
+        Err(error) => eprintln!("the settings cannot be read: {error}"),
     }
 }
 

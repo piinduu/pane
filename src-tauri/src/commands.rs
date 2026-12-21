@@ -13,6 +13,7 @@ use crate::services::media::{MediaAction, MediaWatch, NowPlaying};
 use crate::services::network::{Network, NetworkWatch};
 use crate::services::pages::SystemPage;
 use crate::services::radios::{RadioKind, Radios, RadiosWatch};
+use crate::services::settings::{PageSettings, Settings, SettingsWatch};
 use crate::services::system;
 
 /// The blurred wallpaper behind the calling window, once it has been painted.
@@ -141,6 +142,15 @@ pub fn dock_scale(app: AppHandle) -> f64 {
 #[tauri::command]
 pub fn clock_format() -> system::ClockFormat {
     system::clock_format()
+}
+
+/// What the user chose in `config.toml` that the pages draw. The defaults if it cannot be read.
+#[tauri::command]
+pub fn settings(app: AppHandle) -> PageSettings {
+    match app.try_state::<SettingsWatch>() {
+        Some(watch) => watch.current().page(),
+        None => Settings::default().page(),
+    }
 }
 
 /// Whether Windows settings allow glass. If they cannot be read, glass stays on.

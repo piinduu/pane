@@ -7,7 +7,8 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use windows::Win32::Foundation::WAIT_OBJECT_0;
 use windows::Win32::Storage::FileSystem::{
     FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FindFirstChangeNotificationW,
@@ -23,6 +24,27 @@ const SETTLE: Duration = Duration::from_millis(200);
 
 /// Written on first start, so that the dock has something in it and the user a file to edit.
 const DEFAULT: &str = r#"# Pane settings. Changes apply as soon as the file is saved.
+
+[general]
+# Start Pane when you sign in. Turning it off removes the scheduled task that does it.
+autostart = true
+# Hide the menu bar and the dock on a monitor that a fullscreen app covers.
+hide_in_fullscreen = true
+
+[menubar]
+# What the menu bar shows to the right, from left to right. The clock is always last.
+# Choose from: "tray-icons", "music", "network", "volume", "battery", "control-center".
+widgets = ["tray-icons", "music", "network", "volume", "battery", "control-center"]
+
+[theme]
+# "auto" draws glass from the wallpaper unless Windows has transparency off or energy saver on.
+# "off" always draws solid bars and panels.
+glass = "auto"
+
+[dock]
+# How big the dock is drawn, on top of the size that Pane picks from the height of the monitor.
+# Between 0.5 and 1.5.
+size = 1.0
 
 # Apps pinned to the dock, from left to right. `app` is either the AppID of an app in the Start
 # menu (`Get-StartApps` in PowerShell lists them) or the path to a program or a shortcut.
@@ -49,13 +71,91 @@ app = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersiveco
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub general: General,
     pub dock: Dock,
+    pub menubar: Menubar,
+    pub theme: Theme,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct General {
+    pub autostart: bool,
+    pub hide_in_fullscreen: bool,
+}
+
+impl Default for General {
+    fn default() -> Self {
+        Self {
+            autostart: true,
+            hide_in_fullscreen: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Dock {
+    pub apps: Vec<PinnedApp>,
+    pub size: f64,
+}
+
+impl Default for Dock {
+    fn default() -> Self {
+        Self {
+            apps: Vec::new(),
+            size: 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Menubar {
+    pub widgets: Vec<Widget>,
+}
+
+impl Default for Menubar {
+    fn default() -> Self {
+        Self {
+            widgets: vec![
+                Widget::TrayIcons,
+                Widget::Music,
+                Widget::Network,
+                Widget::Volume,
+                Widget::Battery,
+                Widget::ControlCenter,
+            ],
+        }
+    }
+}
+
+/// A widget of the menu bar, other than the clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export, rename_all = "kebab-case")]
+pub enum Widget {
+    TrayIcons,
+    Music,
+    Network,
+    Volume,
+    Battery,
+    ControlCenter,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
-pub struct Dock {
-    pub apps: Vec<PinnedApp>,
+pub struct Theme {
+    pub glass: Glass,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Glass {
+    /// Glass unless Windows turns transparency off or energy saver on.
+    #[default]
+    Auto,
+    Off,
 }
 
 // Strict here: a misspelt `name` would otherwise be ignored without a word.
@@ -102,7 +202,7 @@ fn write_default(path: &Path) -> io::Result<()> {
     fs::write(path, DEFAULT)
 }
 
-fn parse(text: &str) -> Result<Config, Error> {
+pub fn parse(text: &str) -> Result<Config, Error> {
     toml::from_str(text).map_err(Error::Parse)
 }
 
@@ -203,7 +303,7 @@ mod tests {
     fn unknown_sections_are_ignored() {
         let config = parse(
             r#"
-            [theme]
+            [future]
             accent = "blue"
 
             [[dock.apps]]
@@ -213,6 +313,66 @@ mod tests {
         .unwrap();
 
         assert_eq!(config.dock.apps, [pinned("MSEdge")]);
+    }
+
+    #[test]
+    fn a_file_without_settings_keeps_everything_on() {
+        let config = parse("").unwrap();
+
+        assert!(config.general.autostart);
+        assert!(config.general.hide_in_fullscreen);
+        assert_eq!(config.dock.size, 1.0);
+        assert_eq!(config.menubar.widgets.len(), 6);
+        assert_eq!(config.theme.glass, Glass::Auto);
+    }
+
+    #[test]
+    fn the_default_file_changes_nothing_from_having_no_file() {
+        let written = parse(DEFAULT).unwrap();
+        let none = parse("").unwrap();
+
+        assert_eq!(written.general, none.general);
+        assert_eq!(written.menubar, none.menubar);
+        assert_eq!(written.theme, none.theme);
+        assert_eq!(written.dock.size, none.dock.size);
+    }
+
+    #[test]
+    fn settings_can_be_changed_one_at_a_time() {
+        let config = parse(
+            r#"
+            [general]
+            autostart = false
+
+            [dock]
+            size = 0.8
+
+            [menubar]
+            widgets = ["volume", "music"]
+
+            [theme]
+            glass = "off"
+            "#,
+        )
+        .unwrap();
+
+        assert!(!config.general.autostart);
+        assert!(config.general.hide_in_fullscreen);
+        assert_eq!(config.dock.size, 0.8);
+        assert_eq!(config.menubar.widgets, [Widget::Volume, Widget::Music]);
+        assert_eq!(config.theme.glass, Glass::Off);
+    }
+
+    #[test]
+    fn a_widget_that_does_not_exist_is_an_error() {
+        let result = parse(
+            r#"
+            [menubar]
+            widgets = ["volume", "weather"]
+            "#,
+        );
+
+        assert!(matches!(result, Err(Error::Parse(_))));
     }
 
     #[test]
