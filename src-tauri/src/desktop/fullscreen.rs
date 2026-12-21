@@ -41,6 +41,8 @@ thread_local! {
     static APPS: RefCell<Vec<FullscreenApp>> = const { RefCell::new(Vec::new()) };
     static FOREGROUND_HOOK: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
     static ON_CHANGE: Cell<Option<fn()>> = const { Cell::new(None) };
+    /// Whether a fullscreen app is looked for at all. The user can turn it off.
+    static ENABLED: Cell<bool> = const { Cell::new(true) };
 }
 
 pub fn watch(on_change: fn()) {
@@ -58,12 +60,27 @@ pub fn unwatch() {
     APPS.take();
 }
 
+/// Looks for fullscreen apps again, or stops looking and forgets the ones it knew. Says whether
+/// that changed anything.
+pub fn set_enabled(enabled: bool) -> bool {
+    if ENABLED.replace(enabled) == enabled {
+        return false;
+    }
+    if !enabled {
+        APPS.take();
+    }
+    true
+}
+
 /// The monitors a fullscreen app covers as of the last `refresh`.
 pub fn covered() -> Vec<HMONITOR> {
     APPS.with_borrow(|apps| monitors(apps))
 }
 
 pub fn refresh() -> Vec<HMONITOR> {
+    if !ENABLED.get() {
+        return Vec::new();
+    }
     let foreground = unsafe { GetForegroundWindow() };
 
     APPS.with_borrow_mut(|apps| {
@@ -223,6 +240,21 @@ mod tests {
         right: 2560,
         bottom: 1440,
     };
+
+    #[test]
+    fn turning_the_search_off_reports_a_change_once() {
+        assert!(set_enabled(false));
+        assert!(!set_enabled(false));
+        assert!(set_enabled(true));
+    }
+
+    #[test]
+    fn nothing_is_covered_while_the_search_is_off() {
+        set_enabled(false);
+
+        assert!(refresh().is_empty());
+        assert!(covered().is_empty());
+    }
 
     #[test]
     fn a_window_the_size_of_the_monitor_covers_it() {
