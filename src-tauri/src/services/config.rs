@@ -30,6 +30,9 @@ const DEFAULT: &str = r#"# Pane settings. Changes apply as soon as the file is s
 autostart = true
 # Hide the menu bar and the dock on a monitor that a fullscreen app covers.
 hide_in_fullscreen = true
+# "pane" draws Pane's dock and hides the Windows taskbar. "windows" leaves the taskbar as it is and
+# draws no dock; the menu bar stays.
+shell = "pane"
 
 [menubar]
 # What the menu bar shows to the right, from left to right. The clock is always last.
@@ -84,6 +87,7 @@ pub struct Config {
 pub struct General {
     pub autostart: bool,
     pub hide_in_fullscreen: bool,
+    pub shell: Shell,
 }
 
 impl Default for General {
@@ -91,8 +95,20 @@ impl Default for General {
         Self {
             autostart: true,
             hide_in_fullscreen: true,
+            shell: Shell::default(),
         }
     }
+}
+
+/// What the bottom of the screen is left to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shell {
+    /// Pane's dock, with the Windows taskbar hidden.
+    #[default]
+    Pane,
+    /// The Windows taskbar, with no dock.
+    Windows,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -323,6 +339,7 @@ mod tests {
 
         assert!(config.general.autostart);
         assert!(config.general.hide_in_fullscreen);
+        assert_eq!(config.general.shell, Shell::Pane);
         assert_eq!(config.dock.size, 1.0);
         assert_eq!(config.menubar.widgets.len(), 6);
         assert_eq!(config.theme.glass, Glass::Auto);
@@ -363,6 +380,20 @@ mod tests {
         assert_eq!(config.dock.size, 0.8);
         assert_eq!(config.menubar.widgets, [Widget::Volume, Widget::Music]);
         assert_eq!(config.theme.glass, Glass::Off);
+    }
+
+    #[test]
+    fn the_shell_can_be_left_to_windows() {
+        let config = parse("[general]\nshell = \"windows\"").unwrap();
+
+        assert_eq!(config.general.shell, Shell::Windows);
+    }
+
+    #[test]
+    fn a_shell_that_does_not_exist_is_an_error() {
+        let result = parse("[general]\nshell = \"dock\"");
+
+        assert!(matches!(result, Err(Error::Parse(_))));
     }
 
     #[test]

@@ -21,6 +21,7 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
+use crate::services::config::Shell;
 use crate::services::settings::Settings;
 use crate::services::wallpaper;
 
@@ -56,6 +57,8 @@ thread_local! {
     static DISPLAY_TIMER: Cell<usize> = const { Cell::new(0) };
     static SYNCING: Cell<bool> = const { Cell::new(false) };
     static SYNC_AGAIN: Cell<bool> = const { Cell::new(false) };
+    /// What the bottom of the screen is left to. `setup` starts as `Pane`: the settings come later.
+    static SHELL: Cell<Shell> = const { Cell::new(Shell::Pane) };
 }
 
 pub fn setup(app: &AppHandle) {
@@ -78,6 +81,7 @@ pub fn setup(app: &AppHandle) {
 pub fn apply_settings(app: &AppHandle, settings: Settings) {
     let handle = app.clone();
     if let Err(error) = app.run_on_main_thread(move || {
+        set_shell(&handle, settings.shell);
         dock::set_user_size(&handle, settings.dock_size);
         if fullscreen::set_enabled(settings.hide_in_fullscreen) {
             on_fullscreen_changed();
@@ -85,6 +89,30 @@ pub fn apply_settings(app: &AppHandle, settings: Settings) {
     }) {
         eprintln!("the settings could not be applied: {error}");
     }
+}
+
+// Leaving the bottom of the screen to Windows gives back the taskbar as the user had it and puts
+// the dock away. Starting from Pane's own, `setup` has already hidden the taskbar and shown the dock.
+fn set_shell(app: &AppHandle, shell: Shell) {
+    if SHELL.replace(shell) == shell {
+        return;
+    }
+    let Some(dir) = state_dir(app) else {
+        return;
+    };
+    match shell {
+        Shell::Windows => {
+            // A dock hidden by a fullscreen app is not ours to show again when it is brought back.
+            HIDDEN.with_borrow_mut(|hidden| hidden.remove(dock::LABEL));
+            dock::suspend(app);
+            taskbar::restore(&dir);
+        }
+        Shell::Pane => {
+            taskbar::hide(&dir);
+            dock::resume(app, DOCK_EVENTS);
+        }
+    }
+    on_fullscreen_changed();
 }
 
 /// Shows or hides a window together with its WebView. Hiding only the window leaves WebView2
@@ -197,6 +225,9 @@ fn sync_monitors() {
 
 // Every bar hears the shell restart; after the first one it changes nothing.
 fn rehide_taskbar() {
+    if SHELL.get() == Shell::Windows {
+        return;
+    }
     if let Some(dir) = APP.get().and_then(state_dir) {
         taskbar::rehide(&dir);
     }
@@ -268,7 +299,7 @@ fn on_fullscreen_changed() {
 
     for (label, window) in app.webview_windows() {
         // The flyout closes as soon as it loses focus, and must not come back on its own.
-        if label == flyout::LABEL {
+        if label == flyout::LABEL || (label == dock::LABEL && dock::is_suspended()) {
             continue;
         }
         let Ok(hwnd) = window.hwnd() else {

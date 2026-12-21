@@ -59,6 +59,8 @@ thread_local! {
     static USER_SIZE: Cell<f64> = const { Cell::new(1.0) };
     /// The size the page was last told to draw the dock at.
     static SCALE_SENT: Cell<Option<f64>> = const { Cell::new(None) };
+    /// Whether the dock is put away because the user left the bottom of the screen to Windows.
+    static SUSPENDED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Registers the dock as an app bar and shows it, still empty, at the bottom of the screen.
@@ -110,6 +112,9 @@ pub fn place(app: &AppHandle) {
     let Some((width, height)) = LAID_OUT.get() else {
         return;
     };
+    if SUSPENDED.get() {
+        return;
+    }
     let (Some(window), Some(monitor)) = (app.get_webview_window(LABEL), dock_monitor(app)) else {
         return;
     };
@@ -260,6 +265,45 @@ pub fn icon_size(app: &AppHandle) -> u32 {
     )
 }
 
+/// Whether the dock is put away, with its band of the screen given back.
+pub fn is_suspended() -> bool {
+    SUSPENDED.get()
+}
+
+/// Puts the dock away: hides it, frees its band and forgets where it was. `resume` brings it back.
+pub fn suspend(app: &AppHandle) {
+    SUSPENDED.set(true);
+    SHOWN.take();
+    PLACED_ON.take();
+    previews::hide();
+    unregister(app);
+    if let Some(window) = app.get_webview_window(LABEL)
+        && let Err(error) = super::set_visible(&window, false)
+    {
+        eprintln!("the dock could not be hidden: {error}");
+    }
+}
+
+/// Brings the dock back after `suspend`, as an app bar again at the bottom of its monitor.
+pub fn resume(app: &AppHandle, events: appbar::Events) {
+    SUSPENDED.set(false);
+    let Some(window) = app.get_webview_window(LABEL) else {
+        eprintln!("the dock window is missing");
+        return;
+    };
+    let registered = window
+        .hwnd()
+        .is_ok_and(|hwnd| appbar::register(hwnd, events));
+    if !registered {
+        eprintln!("the dock could not be registered as an AppBar");
+    }
+    if let Err(error) = super::set_visible(&window, true) {
+        eprintln!("the dock could not be shown: {error}");
+    }
+    place(app);
+    backdrop::refresh_dock(app);
+}
+
 pub fn unregister(app: &AppHandle) {
     let hwnd = app
         .get_webview_window(LABEL)
@@ -272,6 +316,9 @@ pub fn unregister(app: &AppHandle) {
 /// The monitors where the mouse resting against the bottom edge calls the dock: all but the one it
 /// is on, and those a fullscreen app covers, where a window over the game would only get in the way.
 pub fn edges(app: &AppHandle) -> Vec<RECT> {
+    if SUSPENDED.get() {
+        return Vec::new();
+    }
     let Some(here) = dock_monitor(app).map(|monitor| monitor::rect_of(&monitor)) else {
         return Vec::new();
     };
