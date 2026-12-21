@@ -131,6 +131,12 @@ fn only_dock(window: &WebviewWindow) -> Result<(), String> {
     }
 }
 
+/// How big the dock is drawn on its monitor, as a share of its full size.
+#[tauri::command]
+pub fn dock_scale(app: AppHandle) -> f64 {
+    dock::size(&app)
+}
+
 /// How the user's regional format writes the time.
 #[tauri::command]
 pub fn clock_format() -> system::ClockFormat {
