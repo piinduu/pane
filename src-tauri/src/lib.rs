@@ -65,6 +65,8 @@ pub fn run() {
             commands::network,
             commands::now_playing,
             commands::open_system_page,
+            commands::power_action,
+            commands::quit_pane,
             commands::radios,
             commands::set_audio_output,
             commands::set_dark_mode,

@@ -6,6 +6,7 @@ import ControlCenterFlyout from './ControlCenterFlyout.vue'
 import { closeFlyout } from './control'
 import MediaFlyout from './MediaFlyout.vue'
 import NetworkFlyout from './NetworkFlyout.vue'
+import PaneFlyout from './PaneFlyout.vue'
 import VolumeFlyout from './VolumeFlyout.vue'
 
 // A `Record` over `Panel` makes a panel added in Rust fail the typecheck until it has a page.
@@ -14,6 +15,7 @@ const PANELS: Record<Panel, Component> = {
   network: NetworkFlyout,
   volume: VolumeFlyout,
   controlCenter: ControlCenterFlyout,
+  pane: PaneFlyout,
 }
 
 const panel = useRustValue<Panel | null>('flyout-panel-changed', 'flyout_panel', null)

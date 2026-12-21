@@ -10,6 +10,7 @@ import HiddenIconsWidget from './HiddenIconsWidget.vue'
 import MenuClock from './MenuClock.vue'
 import NetworkWidget from './NetworkWidget.vue'
 import NowPlayingWidget from './NowPlayingWidget.vue'
+import PaneMenuButton from './PaneMenuButton.vue'
 import ControlCenterWidget from './ControlCenterWidget.vue'
 import VolumeWidget from './VolumeWidget.vue'
 
@@ -37,7 +38,7 @@ const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.u
     :style="style"
     @pointerdown="closeFlyoutAndHiddenIcons"
   >
-    <span class="menubar__title">Pane</span>
+    <PaneMenuButton />
     <div class="menubar__status">
       <component :is="WIDGETS[widget]" v-for="widget in widgets" :key="widget" />
       <MenuClock />
@@ -93,11 +94,6 @@ const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.u
 
 .menubar--dark::after {
   background: var(--glass-dark-tint);
-}
-
-.menubar__title {
-  flex: none;
-  font-weight: 600;
 }
 
 .menubar__status {

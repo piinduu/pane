@@ -38,6 +38,11 @@
   --control-tile-hover: color-mix(in srgb, currentColor 16%, transparent);
   --control-row-hover: color-mix(in srgb, currentColor 8%, transparent);
   --flyout-row-radius: 6px;
+  /* The Pane menu list: six rows, two separators and its padding make 214 px, which
+     `Panel::Pane` in src-tauri/src/desktop/flyout.rs rounds up. */
+  --pane-menu-row: 30px;
+  --pane-menu-padding: 8px;
+  --pane-menu-separator-margin: 4px;
   /* The outputs a sound panel unfolds. The most is `MAX_GROWTH` in src-tauri/src/desktop/flyout.rs. */
   --audio-output-row: 32px;
   --audio-outputs-max-height: 400px;
