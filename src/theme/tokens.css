@@ -66,15 +66,16 @@
   --dock-gap: calc(8px * var(--dock-scale));
   /* ICON_SIZE in `src-tauri/src/desktop/dock.rs`, which reads the icons at this size. */
   --dock-icon-size: calc(48px * var(--dock-scale));
-  /* Transparent room in the dock's window for its shadow. */
+  /* Transparent room at the sides of the dock's window for its shadow. Above the dock there is
+     none: the band Rust reserves starts at the top of the dock, so a maximised window ends
+     against it. */
   --dock-room-x: 20px;
-  --dock-room-top: 12px;
   /* MARGIN in `src-tauri/src/desktop/dock.rs`: the strip between the dock and the screen edge. */
   --dock-margin: calc(20px * var(--dock-scale));
   --dock-shadow: 0 4px 20px -4px rgb(0 0 0 / 0.3);
-  /* The icon under the mouse rises by this much, and its name or previews show this far above
-     the dock. */
-  --dock-lift: calc(6px * var(--dock-scale));
+  /* The icon under the mouse rises by this much. With its 1.1 growth it must still fit in
+     `--dock-padding-top`, or the top of the window cuts it. */
+  --dock-lift: calc(4px * var(--dock-scale));
   /* How long a name or the previews take to fade in. Rust fades the live windows the same
      (`FADE` in `src-tauri/src/desktop/previews.rs`). */
   --dock-fade: 120ms;

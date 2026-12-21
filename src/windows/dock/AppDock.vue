@@ -395,16 +395,16 @@ function buttonAt(index: number | null): HTMLElement | undefined {
 </template>
 
 <style scoped>
-/* Room around the dock for its shadow, centred at the bottom of the window like the band Rust
-   reserves for it. That band holds only wallpaper, so the transparent room covers nothing. The
-   strip under it is `MARGIN` in `src-tauri/src/desktop/dock.rs`. */
+/* The dock with room at its sides for its shadow, centred at the bottom of the window like the
+   band Rust reserves for it. That band holds only wallpaper, so the transparent room covers
+   nothing. The strip under it is `MARGIN` in `src-tauri/src/desktop/dock.rs`. */
 .frame {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
   bottom: var(--dock-margin);
   width: max-content;
-  padding: var(--dock-room-top) var(--dock-room-x) 0;
+  padding: 0 var(--dock-room-x);
 }
 
 /* On glass the colours follow the wallpaper behind the dock, not the Windows theme. */
@@ -430,8 +430,8 @@ function buttonAt(index: number | null): HTMLElement | undefined {
     var(--dock-shadow);
 }
 
-/* The wallpaper behind the dock, already blurred by Rust for the window without its room above,
-   with a tint and a sheen on top. The filter runs once on a still image. */
+/* The wallpaper behind the dock, already blurred by Rust for the window, with a tint and a sheen
+   on top. The filter runs once on a still image. */
 .frame--glass .dock {
   background: none;
 }
@@ -447,9 +447,8 @@ function buttonAt(index: number | null): HTMLElement | undefined {
 
 /* Laid out from the dock, not the window, so that the window growing does not stretch it. */
 .frame--glass .dock::before {
-  background: var(--backdrop) calc(-1 * var(--dock-room-x)) calc(-1 * var(--dock-room-top)) /
-    calc(100% + 2 * var(--dock-room-x)) calc(100% + var(--dock-room-top) + var(--dock-margin))
-    no-repeat;
+  background: var(--backdrop) calc(-1 * var(--dock-room-x)) 0 / calc(100% + 2 * var(--dock-room-x))
+    calc(100% + var(--dock-margin)) no-repeat;
   filter: saturate(var(--glass-saturation));
 }
 
@@ -570,14 +569,14 @@ function buttonAt(index: number | null): HTMLElement | undefined {
 
 .dock__previews {
   position: absolute;
-  bottom: calc(100% - var(--dock-room-top) + var(--dock-label-gap));
+  bottom: calc(100% + var(--dock-label-gap));
 }
 
 /* Above the dock there can be windows, which the page cannot blur, so the name is nearly
    opaque. It still takes the dock's tone. */
 .dock__name {
   position: absolute;
-  bottom: calc(100% - var(--dock-room-top) + var(--dock-label-gap));
+  bottom: calc(100% + var(--dock-label-gap));
   overflow: hidden;
   padding: 4px 10px;
   border-radius: var(--dock-name-radius);
