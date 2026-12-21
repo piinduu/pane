@@ -48,8 +48,19 @@ impl Settings {
     pub fn page(&self) -> PageSettings {
         PageSettings {
             glass: self.glass == Glass::Auto,
-            widgets: self.widgets.clone(),
+            widgets: self.once_each_widget(),
         }
+    }
+
+    /// A widget listed twice is shown where it first appears.
+    fn once_each_widget(&self) -> Vec<Widget> {
+        let mut widgets = Vec::with_capacity(self.widgets.len());
+        for widget in &self.widgets {
+            if !widgets.contains(widget) {
+                widgets.push(*widget);
+            }
+        }
+        widgets
     }
 }
 
@@ -156,6 +167,13 @@ mod tests {
         let page = settings("[menubar]\nwidgets = [\"battery\", \"music\"]").page();
 
         assert_eq!(page.widgets, [Widget::Battery, Widget::Music]);
+    }
+
+    #[test]
+    fn a_widget_listed_twice_is_shown_once() {
+        let page = settings("[menubar]\nwidgets = [\"music\", \"battery\", \"music\"]").page();
+
+        assert_eq!(page.widgets, [Widget::Music, Widget::Battery]);
     }
 
     #[test]

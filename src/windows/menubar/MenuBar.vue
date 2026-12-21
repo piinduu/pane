@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, type Component } from 'vue'
+import type { Widget } from '@/bindings/Widget'
 import { useBackdrop } from '@/composables/useBackdrop'
 import { useGlass } from '@/composables/useGlass'
+import { useSettings } from '@/composables/useSettings'
 import { closeFlyoutAndHiddenIcons } from '@/windows/flyout/control'
 import BatteryWidget from './BatteryWidget.vue'
 import HiddenIconsWidget from './HiddenIconsWidget.vue'
@@ -11,6 +13,17 @@ import NowPlayingWidget from './NowPlayingWidget.vue'
 import ControlCenterWidget from './ControlCenterWidget.vue'
 import VolumeWidget from './VolumeWidget.vue'
 
+const WIDGETS: Record<Widget, Component> = {
+  'tray-icons': HiddenIconsWidget,
+  music: NowPlayingWidget,
+  network: NetworkWidget,
+  volume: VolumeWidget,
+  battery: BatteryWidget,
+  'control-center': ControlCenterWidget,
+}
+
+const settings = useSettings()
+const widgets = computed(() => settings.value?.widgets ?? [])
 const backdrop = useBackdrop()
 const glassAllowed = useGlass()
 const glass = computed(() => (glassAllowed.value ? backdrop.value : null))
@@ -26,13 +39,7 @@ const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.u
   >
     <span class="menubar__title">Pane</span>
     <div class="menubar__status">
-      <HiddenIconsWidget />
-      <!-- Music before the icons: its width changes with the song, and the icons after it stay put. -->
-      <NowPlayingWidget />
-      <NetworkWidget />
-      <VolumeWidget />
-      <BatteryWidget />
-      <ControlCenterWidget />
+      <component :is="WIDGETS[widget]" v-for="widget in widgets" :key="widget" />
       <MenuClock />
     </div>
   </header>

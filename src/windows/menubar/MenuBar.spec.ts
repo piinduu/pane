@@ -2,13 +2,16 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { BackdropImage } from '@/bindings/BackdropImage'
+import type { PageSettings } from '@/bindings/PageSettings'
 import MenuBar from './MenuBar.vue'
 
 const backdrop = ref<BackdropImage | null>(null)
 const glassAllowed = ref(true)
+const settings = ref<PageSettings | null>(null)
 const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()))
 vi.mock('@/composables/useBackdrop', () => ({ useBackdrop: () => backdrop }))
 vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
+vi.mock('@/composables/useSettings', () => ({ useSettings: () => settings }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 
 function mountBar() {
@@ -31,6 +34,10 @@ describe('MenuBar', () => {
   beforeEach(() => {
     backdrop.value = null
     glassAllowed.value = true
+    settings.value = {
+      glass: true,
+      widgets: ['tray-icons', 'music', 'network', 'volume', 'battery', 'control-center'],
+    }
     invoke.mockClear()
   })
 
@@ -39,7 +46,7 @@ describe('MenuBar', () => {
     expect(wrapper.text()).toContain('Pane')
   })
 
-  it('shows the hidden icons, what is playing, the system icons, the control center and the clock, in that order', () => {
+  it('shows the widgets of the settings in their order, and the clock last', () => {
     const wrapper = mountBar()
     const widgets = wrapper.findAll('.menubar__status > *')
 
@@ -50,6 +57,26 @@ describe('MenuBar', () => {
       'volume-widget-stub',
       'battery-widget-stub',
       'control-center-widget-stub',
+      'menu-clock-stub',
+    ])
+  })
+
+  it('follows the order and the choice of widgets in the settings', () => {
+    settings.value = { glass: true, widgets: ['battery', 'music'] }
+    const widgets = mountBar().findAll('.menubar__status > *')
+
+    expect(widgets.map((widget) => widget.element.tagName.toLowerCase())).toEqual([
+      'battery-widget-stub',
+      'now-playing-widget-stub',
+      'menu-clock-stub',
+    ])
+  })
+
+  it('shows only the clock until the settings arrive', () => {
+    settings.value = null
+    const widgets = mountBar().findAll('.menubar__status > *')
+
+    expect(widgets.map((widget) => widget.element.tagName.toLowerCase())).toEqual([
       'menu-clock-stub',
     ])
   })
