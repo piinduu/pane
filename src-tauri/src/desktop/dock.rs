@@ -6,7 +6,7 @@
 use std::cell::{Cell, RefCell};
 
 use serde::Deserialize;
-use tauri::{AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize};
+use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize};
 use ts_rs::TS;
 use windows::Win32::Foundation::{HWND, RECT};
 
@@ -26,6 +26,12 @@ const MARGIN: f64 = 20.0;
 /// ever need. It also reaches across the whole monitor, so that it never resizes as names and
 /// previews come and go: a WebView resized under a still mouse hears it leave and enter again.
 const ABOVE: f64 = 400.0;
+/// Logical height of the monitor the dock is drawn at full size on: a 27 inch screen at 1440p.
+const FULL_SIZE_HEIGHT: f64 = 1440.0;
+/// How small the dock gets on a short monitor, as a share of its full size.
+const SMALLEST: f64 = 0.8;
+/// Tells the page how big to draw the dock, as a share of its full size.
+const SCALE_EVENT: &str = "dock-scale-changed";
 
 /// Something the page shows past the dock, in CSS pixels from the top left of the window.
 #[derive(Clone, Copy, Debug, Deserialize, TS)]
@@ -46,6 +52,8 @@ thread_local! {
     static PLACED_ON: Cell<Option<RECT>> = const { Cell::new(None) };
     /// The monitor the user last called the dock to. The primary one until then.
     static PREFERRED: Cell<Option<RECT>> = const { Cell::new(None) };
+    /// The size the page was last told to draw the dock at.
+    static SCALE_SENT: Cell<Option<f64>> = const { Cell::new(None) };
 }
 
 /// Registers the dock as an app bar and shows it, still empty, at the bottom of the screen.
@@ -101,12 +109,14 @@ pub fn place(app: &AppHandle) {
         return;
     };
     let scale = monitor.scale_factor();
+    let size = size_on(&monitor);
+    tell_size(app, size);
     match window.hwnd() {
         Ok(hwnd) => {
             let placed = appbar::place(
                 hwnd,
                 monitor::rect_of(&monitor),
-                placement(width, height, scale),
+                placement(width, height, scale, size),
             )
             .and_then(|()| reach(hwnd, scale));
             match placed {
@@ -117,7 +127,35 @@ pub fn place(app: &AppHandle) {
         Err(error) => eprintln!("the dock could not be placed: {error}"),
     }
     if let Some(apps) = app.try_state::<AppsWatch>() {
-        apps.set_icon_size(icon_pixels(scale));
+        apps.set_icon_size(icon_pixels(scale, size));
+    }
+}
+
+/// How big the dock is drawn on the monitor it is on, as a share of its full size.
+pub fn size(app: &AppHandle) -> f64 {
+    dock_monitor(app).map_or(1.0, |monitor| size_on(&monitor))
+}
+
+fn size_on(monitor: &Monitor) -> f64 {
+    size_for(f64::from(monitor.size().height) / monitor.scale_factor())
+}
+
+/// A short screen gets a smaller dock, so that it takes about as much room in millimetres as on
+/// a tall one: the width of a monitor grows with its height, and pixels get bigger as it shrinks,
+/// so the size follows the square root of the height. The icons stay a whole number of pixels.
+fn size_for(logical_height: f64) -> f64 {
+    let share = (logical_height / FULL_SIZE_HEIGHT)
+        .sqrt()
+        .clamp(SMALLEST, 1.0);
+    (ICON_SIZE * share).round() / ICON_SIZE
+}
+
+fn tell_size(app: &AppHandle, size: f64) {
+    if SCALE_SENT.replace(Some(size)) == Some(size) {
+        return;
+    }
+    if let Err(error) = app.emit(SCALE_EVENT, size) {
+        eprintln!("the dock size could not be sent: {error}");
     }
 }
 
@@ -194,7 +232,10 @@ fn valid_area(area: &ShownArea) -> bool {
 
 /// Size in physical pixels of the icons on the monitor where the dock is.
 pub fn icon_size(app: &AppHandle) -> u32 {
-    icon_pixels(dock_monitor(app).map_or(1.0, |monitor| monitor.scale_factor()))
+    dock_monitor(app).map_or_else(
+        || icon_pixels(1.0, 1.0),
+        |monitor| icon_pixels(monitor.scale_factor(), size_on(&monitor)),
+    )
 }
 
 pub fn unregister(app: &AppHandle) {
@@ -290,15 +331,15 @@ fn pixels(css: f64, scale: f64) -> i32 {
     (css * scale).ceil() as i32
 }
 
-fn icon_pixels(scale: f64) -> u32 {
-    (ICON_SIZE * scale).round() as u32
+fn icon_pixels(scale: f64, size: f64) -> u32 {
+    (ICON_SIZE * size * scale).round() as u32
 }
 
 /// Rounded up, so the page never gets less room than it laid the dock out in.
-fn placement(width: f64, height: f64, scale: f64) -> Placement {
+fn placement(width: f64, height: f64, scale: f64, size: f64) -> Placement {
     Placement {
         edge: Edge::Bottom,
-        thickness: ((height + MARGIN) * scale).ceil() as i32,
+        thickness: ((height + MARGIN * size) * scale).ceil() as i32,
         width: Some((width * scale).ceil() as i32),
     }
 }
@@ -396,7 +437,7 @@ mod tests {
 
     #[test]
     fn the_band_includes_the_margin_under_the_dock() {
-        let placement = placement(260.0, 62.0, 1.0);
+        let placement = placement(260.0, 62.0, 1.0, 1.0);
 
         assert_eq!(placement.edge, Edge::Bottom);
         assert_eq!(placement.thickness, 82);
@@ -405,15 +446,44 @@ mod tests {
 
     #[test]
     fn the_window_scales_with_the_monitor() {
-        let placement = placement(260.0, 62.0, 1.5);
+        let placement = placement(260.0, 62.0, 1.5, 1.0);
 
         assert_eq!(placement.thickness, 123);
         assert_eq!(placement.width, Some(390));
     }
 
     #[test]
+    fn the_margin_under_a_smaller_dock_shrinks_with_it() {
+        let placement = placement(260.0, 50.0, 1.0, 0.75);
+
+        assert_eq!(placement.thickness, 65);
+    }
+
+    #[test]
+    fn a_tall_monitor_gets_the_dock_at_full_size() {
+        assert_eq!(size_for(1440.0), 1.0);
+        assert_eq!(size_for(2160.0), 1.0);
+    }
+
+    #[test]
+    fn a_1080p_monitor_gets_icons_of_42_pixels() {
+        assert_eq!(ICON_SIZE * size_for(1080.0), 42.0);
+    }
+
+    #[test]
+    fn the_dock_does_not_shrink_past_the_smallest() {
+        assert!(size_for(400.0) >= SMALLEST - 0.01);
+    }
+
+    #[test]
+    fn the_icons_are_read_at_the_size_they_are_drawn() {
+        assert_eq!(icon_pixels(1.0, 0.875), 42);
+        assert_eq!(icon_pixels(1.5, 1.0), 72);
+    }
+
+    #[test]
     fn fractional_sizes_round_up() {
-        let placement = placement(260.4, 62.2, 1.25);
+        let placement = placement(260.4, 62.2, 1.25, 1.0);
 
         assert_eq!(placement.thickness, 103);
         assert_eq!(placement.width, Some(326));
@@ -421,8 +491,8 @@ mod tests {
 
     #[test]
     fn icons_are_as_sharp_as_the_scale() {
-        assert_eq!(icon_pixels(1.0), 48);
-        assert_eq!(icon_pixels(1.25), 60);
-        assert_eq!(icon_pixels(1.75), 84);
+        assert_eq!(icon_pixels(1.0, 1.0), 48);
+        assert_eq!(icon_pixels(1.25, 1.0), 60);
+        assert_eq!(icon_pixels(1.75, 1.0), 84);
     }
 }

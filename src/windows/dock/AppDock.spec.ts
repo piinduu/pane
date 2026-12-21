@@ -22,6 +22,7 @@ vi.mock('@/composables/useDockApps', () => ({
 vi.mock('@/composables/useElementSize', () => ({ useElementSize: () => size }))
 vi.mock('@/composables/useBackdrop', () => ({ useBackdrop: () => backdrop }))
 vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
+vi.mock('@/composables/useDockScale', () => ({ useDockScale: () => {} }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 const windowListeners = vi.hoisted(() => new Map<string, () => void>())
 vi.mock('@tauri-apps/api/webviewWindow', () => ({

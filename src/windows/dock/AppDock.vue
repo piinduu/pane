@@ -16,6 +16,7 @@ import { activateApp, launchApp, useDockApps } from '@/composables/useDockApps'
 import StartIcon from '@/components/StartIcon.vue'
 import { openSystemPage } from '@/composables/systemPage'
 import { useElementSize, type Size } from '@/composables/useElementSize'
+import { useDockScale } from '@/composables/useDockScale'
 import { useGlass } from '@/composables/useGlass'
 import { closeFlyoutAndHiddenIcons } from '@/windows/flyout/control'
 import DockPreviews from './DockPreviews.vue'
@@ -37,6 +38,7 @@ const firstUnpinned = computed(() => apps.value?.findIndex((app) => !app.pinned)
 const frame = useTemplateRef<HTMLElement>('frame')
 const size = useElementSize(frame)
 
+useDockScale()
 const backdrop = useBackdrop()
 const glassAllowed = useGlass()
 const glass = computed(() => (glassAllowed.value ? backdrop.value : null))
