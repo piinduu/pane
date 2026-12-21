@@ -224,6 +224,8 @@ fn on_fullscreen_changed() {
         return;
     };
     let covered = fullscreen::refresh();
+    // Before the loop, so that a dock that moves off a covered monitor is shown on the new one.
+    dock::follow(app);
 
     for (label, window) in app.webview_windows() {
         // The flyout closes as soon as it loses focus, and must not come back on its own.
