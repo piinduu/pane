@@ -114,7 +114,6 @@ pub fn run() {
             watch_appearance(app.handle());
             watch_settings(app.handle());
             watch_apps(app.handle());
-            autostart::enable_on_first_run(app.handle());
             Ok(())
         })
         .build(context)
@@ -244,6 +243,7 @@ fn watch_settings(app: &AppHandle) {
         if let Err(error) = handle.emit(SETTINGS_EVENT, settings.page()) {
             eprintln!("the settings could not be sent: {error}");
         }
+        autostart::apply(settings.autostart);
         desktop::apply_settings(&handle, settings);
     });
     match started {
