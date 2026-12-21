@@ -1,0 +1,43 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 builds the installer and drafts a GitHub release with it.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Check the tag matches the version
+        shell: bash
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "The tag is $GITHUB_REF_NAME but the app version is $version."
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm run tauri build
+      - name: Draft the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd src-tauri/target/release/bundle/nsis
+          installer=$(ls *-setup.exe)
+          sha256sum "$installer" > "$installer.sha256"
+          gh release create "$GITHUB_REF_NAME" "$installer" "$installer.sha256" \
+            --draft --generate-notes --title "Pane ${GITHUB_REF_NAME#v}"
