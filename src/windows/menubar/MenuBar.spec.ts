@@ -41,9 +41,12 @@ describe('MenuBar', () => {
     invoke.mockClear()
   })
 
-  it('renders the app name', () => {
+  it('starts with the Pane menu, which keeps the name on the bar', () => {
     const wrapper = mountBar()
-    expect(wrapper.text()).toContain('Pane')
+    const first = wrapper.get('.menubar > :first-child')
+
+    expect(first.text()).toBe('Pane')
+    expect(first.attributes('aria-label')).toBe('Pane menu')
   })
 
   it('shows the widgets of the settings in their order, and the clock last', () => {

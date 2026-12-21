@@ -13,7 +13,8 @@ transparency effects off or battery saver on, Pane falls back to a solid backgro
 - **Menu bar** on every monitor, reserving its space with an AppBar so maximized windows stay
   below it. It has a clock that opens Windows' notifications and calendar, now-playing controls,
   network, volume with a list of output devices, battery, a control center with Wi-Fi, Bluetooth
-  and appearance, and a button that opens the hidden tray icons.
+  and appearance, a button that opens the hidden tray icons, and the Pane menu to lock, sleep,
+  restart, shut down, sign out or quit Pane.
 - **Dock** at the bottom of one monitor at a time. It shows the apps pinned in `config.toml`
   and a mark under the ones that are running, opens live previews of an app's windows, and has a
   button for Start. It moves to the monitor where the mouse rests against the bottom edge, and

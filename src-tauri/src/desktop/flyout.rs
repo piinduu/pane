@@ -48,6 +48,8 @@ pub enum Panel {
     Network,
     Volume,
     ControlCenter,
+    /// The Pane menu, under the name at the left of the bar.
+    Pane,
 }
 
 impl Panel {
@@ -59,6 +61,10 @@ impl Panel {
             Self::Volume => (300.0, 92.0),
             // The grid of `ControlCenterFlyout.vue`: two rows of tiles and the sound below.
             Self::ControlCenter => (320.0, 222.0),
+            // The list of `PaneFlyout.vue`: six rows, two separators and its padding, which come to
+            // 214 (`--pane-menu-*` in `src/theme/tokens.css`), with a little room for a rounded scale.
+            // Its confirmation fits the same.
+            Self::Pane => (220.0, 216.0),
         }
     }
 
@@ -376,6 +382,7 @@ mod tests {
         assert!(Panel::Network.shows_wallpaper());
         assert!(Panel::Volume.shows_wallpaper());
         assert!(Panel::ControlCenter.shows_wallpaper());
+        assert!(Panel::Pane.shows_wallpaper());
     }
 
     #[test]
@@ -389,9 +396,12 @@ mod tests {
     fn panel_stays_inside_the_monitor() {
         let near_right = place(0, 32, 1920, 1.0, Panel::Media, 1800.0, 1910.0);
         let near_left = place(0, 32, 1920, 1.0, Panel::Media, 0.0, 40.0);
+        // The name of the Pane menu sits at the left end of the bar.
+        let pane_menu = place(0, 32, 1920, 1.0, Panel::Pane, 4.0, 48.0);
 
         assert_eq!(near_right.x, 1920 - 8 - 320 - 16);
         assert_eq!(near_left.x, 8 - 16);
+        assert_eq!(pane_menu.x, 8 - 16);
     }
 
     #[test]
@@ -414,6 +424,7 @@ mod tests {
             (300.0 + 32.0, 108.0 + 28.0)
         );
         assert_eq!(Panel::Volume.window_size(0.0), (300.0 + 32.0, 92.0 + 28.0));
+        assert_eq!(Panel::Pane.window_size(0.0), (220.0 + 32.0, 216.0 + 28.0));
     }
 
     #[test]

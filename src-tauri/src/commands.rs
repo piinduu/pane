@@ -12,6 +12,7 @@ use crate::services::battery::{Battery, BatteryWatch};
 use crate::services::media::{MediaAction, MediaWatch, NowPlaying};
 use crate::services::network::{Network, NetworkWatch};
 use crate::services::pages::SystemPage;
+use crate::services::power::PowerAction;
 use crate::services::radios::{RadioKind, Radios, RadiosWatch};
 use crate::services::settings::{PageSettings, Settings, SettingsWatch};
 use crate::services::system;
@@ -231,6 +232,43 @@ pub fn open_system_page(page: SystemPage) {
     page.open();
 }
 
+/// Locks, sleeps, restarts, shuts down or signs out, from the Pane menu. Async because sleeping
+/// does not return until the computer wakes up, and the main thread must not wait for that.
+#[tauri::command]
+pub async fn power_action(
+    app: AppHandle,
+    window: WebviewWindow,
+    action: PowerAction,
+) -> Result<(), String> {
+    require_pane_menu(&window)?;
+    flyout::close(&app);
+    action.run()
+}
+
+/// Quits Pane from the Pane menu, through the same exit as any other way of closing it.
+#[tauri::command]
+pub fn quit_pane(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    require_pane_menu(&window)?;
+    flyout::close(&app);
+    app.exit(0);
+    Ok(())
+}
+
+fn require_pane_menu(window: &WebviewWindow) -> Result<(), String> {
+    let visible = window.is_visible().unwrap_or(false);
+    if is_pane_menu(window.label(), flyout::panel(), visible) {
+        Ok(())
+    } else {
+        Err("only the Pane menu can do this".into())
+    }
+}
+
+/// Ending the session is for the flyout while it is open on the menu, not for any page of Pane.
+/// Once it has closed, a second call of the same click finds it hidden.
+fn is_pane_menu(label: &str, shown: Panel, visible: bool) -> bool {
+    label == flyout::LABEL && shown == Panel::Pane && visible
+}
+
 /// The connection the menu bar shows. `None` if nothing is connected, or if it cannot be
 /// followed.
 #[tauri::command]
@@ -297,4 +335,22 @@ pub fn appearance(app: AppHandle) -> Option<Appearance> {
 #[tauri::command]
 pub fn set_dark_mode(dark: bool) {
     appearance::set_dark(dark);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_flyout_showing_the_pane_menu_may_end_the_session() {
+        assert!(is_pane_menu(flyout::LABEL, Panel::Pane, true));
+        assert!(!is_pane_menu(flyout::LABEL, Panel::Volume, true));
+        assert!(!is_pane_menu("dock", Panel::Pane, true));
+        assert!(!is_pane_menu("menubar-DISPLAY1", Panel::Pane, true));
+    }
+
+    #[test]
+    fn a_flyout_that_has_closed_may_not_end_the_session() {
+        assert!(!is_pane_menu(flyout::LABEL, Panel::Pane, false));
+    }
 }
