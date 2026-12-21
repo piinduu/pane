@@ -36,7 +36,7 @@ describe('MenuBar', () => {
     glassAllowed.value = true
     settings.value = {
       glass: true,
-      widgets: ['tray-icons', 'music', 'network', 'volume', 'battery', 'control-center'],
+      widgets: ['hidden-icons', 'music', 'network', 'volume', 'battery', 'control-center'],
     }
     invoke.mockClear()
   })
