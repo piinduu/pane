@@ -2,6 +2,7 @@ mod appbar;
 mod backdrop;
 mod display;
 pub mod dock;
+mod edge;
 pub mod flyout;
 mod fullscreen;
 pub mod hidden_icons;
@@ -17,7 +18,7 @@ use std::sync::OnceLock;
 use std::{panic, thread};
 
 use tauri::{AppHandle, Manager, WebviewWindow};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
 use crate::services::wallpaper;
@@ -64,6 +65,7 @@ pub fn setup(app: &AppHandle) {
         taskbar::hide(&dir);
     }
     fullscreen::watch(on_fullscreen_changed);
+    edge::watch(on_edge_reached, on_edge_closed);
     watch_display_from_dock(app);
     watch_wallpaper(app);
     dock::setup(app, DOCK_EVENTS);
@@ -110,6 +112,7 @@ pub fn teardown(app: &AppHandle) {
         let _ = unsafe { KillTimer(None, timer) };
     }
     fullscreen::unwatch();
+    edge::unwatch();
     menubar::unregister_all(app);
     dock::unregister(app);
     if let Some(dir) = state_dir(app) {
@@ -219,13 +222,34 @@ unsafe extern "system" fn on_display_settled(_window: HWND, _msg: u32, timer: us
     sync_monitors();
 }
 
+// The mouse rested against the bottom edge of a monitor that has no dock.
+fn on_edge_reached(monitor: RECT) {
+    if let Some(app) = APP.get() {
+        dock::prefer(monitor);
+        fit_dock(app);
+    }
+}
+
+// Closing a strip, as `taskkill` does, closes Pane like closing any other window of it.
+fn on_edge_closed() {
+    if let Some(app) = APP.get() {
+        app.exit(0);
+    }
+}
+
+// Where the dock is decides which monitors need a strip to call it.
+fn fit_dock(app: &AppHandle) {
+    dock::follow(app);
+    edge::sync(&dock::edges(app));
+}
+
 fn on_fullscreen_changed() {
     let Some(app) = APP.get() else {
         return;
     };
     let covered = fullscreen::refresh();
     // Before the loop, so that a dock that moves off a covered monitor is shown on the new one.
-    dock::follow(app);
+    fit_dock(app);
 
     for (label, window) in app.webview_windows() {
         // The flyout closes as soon as it loses focus, and must not come back on its own.

@@ -1,5 +1,6 @@
-//! The dock: the pinned apps in a bar at the bottom of one monitor, the primary one unless a
-//! fullscreen app covers it. Like the menu bars it reserves its band of the screen, so maximised
+//! The dock: the pinned apps in a bar at the bottom of one monitor. It is on the primary monitor
+//! until the mouse rests against the bottom edge of another, and it leaves whichever monitor a
+//! fullscreen app covers. Like the menu bars it reserves its band of the screen, so maximised
 //! windows end above it.
 
 use std::cell::{Cell, RefCell};
@@ -43,6 +44,8 @@ thread_local! {
     static SHOWN: RefCell<Vec<ShownArea>> = const { RefCell::new(Vec::new()) };
     /// The monitor the dock was last placed on.
     static PLACED_ON: Cell<Option<RECT>> = const { Cell::new(None) };
+    /// The monitor the user last called the dock to. The primary one until then.
+    static PREFERRED: Cell<Option<RECT>> = const { Cell::new(None) };
 }
 
 /// Registers the dock as an app bar and shows it, still empty, at the bottom of the screen.
@@ -118,8 +121,14 @@ pub fn place(app: &AppHandle) {
     }
 }
 
-/// Moves the dock to the monitor it belongs on after a fullscreen app has covered the one it was
-/// on, or stopped covering the one it belongs on.
+/// Makes `monitor` the one the dock belongs on, wherever a fullscreen app does not keep it from
+/// being there. It moves there on the next `follow`.
+pub fn prefer(monitor: RECT) {
+    PREFERRED.set(Some(monitor));
+}
+
+/// Moves the dock to the monitor it belongs on after the user has called it to another, or a
+/// fullscreen app has covered the one it was on or stopped covering the one it belongs on.
 pub fn follow(app: &AppHandle) {
     let Some(monitor) = dock_monitor(app) else {
         return;
@@ -197,31 +206,58 @@ pub fn unregister(app: &AppHandle) {
     }
 }
 
-/// The monitor the dock belongs on: the primary one, or the first other one a fullscreen app does
-/// not cover when it covers the primary.
+/// The monitors where the mouse resting against the bottom edge calls the dock: all but the one it
+/// is on, and those a fullscreen app covers, where a window over the game would only get in the way.
+pub fn edges(app: &AppHandle) -> Vec<RECT> {
+    let Some(here) = dock_monitor(app).map(|monitor| monitor::rect_of(&monitor)) else {
+        return Vec::new();
+    };
+    let monitors: Vec<RECT> = listed_monitors(app).iter().map(monitor::rect_of).collect();
+    edge_monitors(&monitors, here, &covered_rects())
+}
+
+fn edge_monitors(monitors: &[RECT], here: RECT, covered: &[RECT]) -> Vec<RECT> {
+    monitors
+        .iter()
+        .filter(|monitor| **monitor != here && !covered.contains(monitor))
+        .copied()
+        .collect()
+}
+
+/// The monitor the dock belongs on: the one it was called to, or else the primary one, unless a
+/// fullscreen app covers that; then the first other one it does not cover.
 fn dock_monitor(app: &AppHandle) -> Option<Monitor> {
     let primary = primary_monitor(app)?;
-    let monitors = app
-        .available_monitors()
-        .inspect_err(|error| eprintln!("the monitors could not be listed: {error}"))
-        .unwrap_or_default();
+    let monitors = listed_monitors(app);
     let rects: Vec<RECT> = monitors.iter().map(monitor::rect_of).collect();
-    let covered: Vec<RECT> = fullscreen::covered()
-        .into_iter()
-        .filter_map(monitor::rect)
-        .collect();
-    let chosen = choose(
-        &rects,
-        monitor::rect_of(&primary),
-        &covered,
-        PLACED_ON.get(),
-    );
+    let preferred = preferred_of(&rects, PREFERRED.get(), monitor::rect_of(&primary));
+    let chosen = choose(&rects, preferred, &covered_rects(), PLACED_ON.get());
     Some(
         monitors
             .into_iter()
             .find(|monitor| monitor::rect_of(monitor) == chosen)
             .unwrap_or(primary),
     )
+}
+
+fn listed_monitors(app: &AppHandle) -> Vec<Monitor> {
+    app.available_monitors()
+        .inspect_err(|error| eprintln!("the monitors could not be listed: {error}"))
+        .unwrap_or_default()
+}
+
+fn covered_rects() -> Vec<RECT> {
+    fullscreen::covered()
+        .into_iter()
+        .filter_map(monitor::rect)
+        .collect()
+}
+
+/// The monitor the dock was called to, if it is still there, and else the primary one.
+fn preferred_of(monitors: &[RECT], called_to: Option<RECT>, primary: RECT) -> RECT {
+    called_to
+        .filter(|monitor| monitors.contains(monitor))
+        .unwrap_or(primary)
 }
 
 /// `preferred` unless a fullscreen app covers it; then the first of `monitors` that none covers,
@@ -283,6 +319,35 @@ mod tests {
     const PRIMARY: RECT = monitor_between(0, 1920);
     const SECOND: RECT = monitor_between(-1920, 0);
     const THIRD: RECT = monitor_between(1920, 3840);
+
+    #[test]
+    fn the_monitors_without_the_dock_get_a_strip() {
+        let edges = edge_monitors(&[PRIMARY, SECOND, THIRD], PRIMARY, &[]);
+        assert_eq!(edges, [SECOND, THIRD]);
+    }
+
+    #[test]
+    fn a_monitor_that_a_fullscreen_app_covers_gets_no_strip() {
+        let edges = edge_monitors(&[PRIMARY, SECOND, THIRD], PRIMARY, &[SECOND]);
+        assert_eq!(edges, [THIRD]);
+    }
+
+    #[test]
+    fn the_dock_goes_where_it_was_called_when_that_monitor_is_there() {
+        let preferred = preferred_of(&[PRIMARY, SECOND], Some(SECOND), PRIMARY);
+        assert_eq!(preferred, SECOND);
+    }
+
+    #[test]
+    fn the_dock_goes_to_the_primary_monitor_when_none_called_it() {
+        assert_eq!(preferred_of(&[PRIMARY, SECOND], None, PRIMARY), PRIMARY);
+    }
+
+    #[test]
+    fn the_dock_goes_to_the_primary_monitor_when_the_one_it_was_called_to_is_gone() {
+        let preferred = preferred_of(&[PRIMARY], Some(SECOND), PRIMARY);
+        assert_eq!(preferred, PRIMARY);
+    }
 
     #[test]
     fn the_dock_stays_on_the_primary_monitor_when_nothing_covers_it() {
