@@ -1,48 +1,63 @@
-//! Starting Pane when the user signs in. A build that is not for development turns it on the
-//! first time it runs; after that the choice is the user's and Pane does not turn it back on.
+//! Starting Pane when the user signs in, as `general.autostart` in `config.toml` says. The file
+//! decides: if it asks for autostart and the task is not there, Pane makes it, and if it does
+//! not ask, Pane removes it.
 //!
 //! It is a scheduled task and not an entry of the `Run` key: Windows starts those a while after
 //! the desktop appears, one after another, and measured here that put Pane about 27 seconds
 //! behind the sign-in. A logon task starts right away.
 
-use std::fmt::Display;
 use std::fs;
 use std::io;
 use std::os::windows::process::CommandExt;
-use std::path::Path;
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
+use std::thread;
 
-use tauri::{AppHandle, Manager};
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 const TASK_NAME: &str = "Pane";
-const OFFERED_FILE_NAME: &str = "autostart-offered";
 
-pub fn enable_on_first_run(app: &AppHandle) {
-    // A development build would register the debug executable.
+/// What the task was last made to be, so that a save that changes something else leaves it alone.
+static APPLIED: Mutex<Option<bool>> = Mutex::new(None);
+
+/// Makes the task match `enabled`. The first time it also writes the task again when it should
+/// be there, so that it points to the Pane that is running. A development build would register
+/// the debug executable, so it does nothing.
+pub fn apply(enabled: bool) {
     if cfg!(debug_assertions) {
         return;
     }
-    match app.path().app_local_data_dir() {
-        Ok(dir) => enable_once(&dir, create_task),
-        Err(error) => {
-            eprintln!("autostart cannot be offered, the app data folder is unknown: {error}")
-        }
+    // Off the caller's thread: `schtasks` takes a moment, and the caller may be starting Pane.
+    let spawned = thread::Builder::new()
+        .name("autostart".into())
+        .spawn(move || apply_with(&APPLIED, enabled, set_task));
+    if let Err(error) = spawned {
+        eprintln!("autostart could not be changed: {error}");
     }
 }
 
-// The marker is written only after enabling worked, so a failure is tried again on the next run.
-fn enable_once<E: Display>(dir: &Path, enable: impl FnOnce() -> Result<(), E>) {
-    let marker = dir.join(OFFERED_FILE_NAME);
-    if marker.exists() {
+// Holds the lock while it works, so two quick saves end with the last one.
+fn apply_with(
+    applied: &Mutex<Option<bool>>,
+    enabled: bool,
+    set: impl FnOnce(bool) -> io::Result<()>,
+) {
+    let mut applied = applied.lock().unwrap_or_else(PoisonError::into_inner);
+    if *applied == Some(enabled) {
         return;
     }
-    if let Err(error) = enable() {
-        eprintln!("autostart could not be turned on: {error}");
-        return;
+    // Not recorded on failure, so the next save tries again.
+    match set(enabled) {
+        Ok(()) => *applied = Some(enabled),
+        Err(error) => eprintln!("autostart could not be changed: {error}"),
     }
-    if let Err(error) = fs::create_dir_all(dir).and_then(|()| fs::write(&marker, [])) {
-        eprintln!("autostart was turned on but not recorded: {error}");
+}
+
+fn set_task(enabled: bool) -> io::Result<()> {
+    if enabled {
+        create_task()
+    } else {
+        delete_task()
     }
 }
 
@@ -72,6 +87,28 @@ fn create_task() -> io::Result<()> {
         Some(0) => Ok(()),
         code => Err(io::Error::other(format!("schtasks ended with {code:?}"))),
     }
+}
+
+fn delete_task() -> io::Result<()> {
+    if !task_exists()? {
+        return Ok(());
+    }
+    let status = Command::new("schtasks")
+        .args(["/Delete", "/F", "/TN", TASK_NAME])
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .status()?;
+    match status.code() {
+        Some(0) => Ok(()),
+        code => Err(io::Error::other(format!("schtasks ended with {code:?}"))),
+    }
+}
+
+fn task_exists() -> io::Result<bool> {
+    let output = Command::new("schtasks")
+        .args(["/Query", "/TN", TASK_NAME])
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .output()?;
+    Ok(output.status.success())
 }
 
 fn utf16_with_bom(text: &str) -> Vec<u8> {
@@ -128,51 +165,56 @@ mod tests {
 
     use super::*;
 
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("pane-autostart-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        dir
-    }
-
     #[test]
-    fn the_first_run_turns_it_on_and_records_it() {
-        let dir = scratch("first");
+    fn the_first_save_sets_the_task() {
+        let applied = Mutex::new(None);
         let calls = Cell::new(0);
 
-        enable_once(&dir, || {
+        apply_with(&applied, true, |enabled| {
+            assert!(enabled);
             calls.set(calls.get() + 1);
-            Ok::<(), String>(())
+            Ok(())
         });
 
         assert_eq!(calls.get(), 1);
-        assert!(dir.join(OFFERED_FILE_NAME).exists());
-        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(*applied.lock().unwrap(), Some(true));
     }
 
     #[test]
-    fn a_later_run_leaves_the_users_choice_alone() {
-        let dir = scratch("later");
-        enable_once(&dir, || Ok::<(), String>(()));
+    fn a_save_that_leaves_it_as_it_was_does_not_touch_the_task() {
+        let applied = Mutex::new(Some(true));
         let calls = Cell::new(0);
 
-        enable_once(&dir, || {
+        apply_with(&applied, true, |_| {
             calls.set(calls.get() + 1);
-            Ok::<(), String>(())
+            Ok(())
         });
 
         assert_eq!(calls.get(), 0);
-        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn a_failure_is_tried_again_on_the_next_run() {
-        let dir = scratch("failed");
+    fn turning_it_off_after_it_was_on_removes_the_task() {
+        let applied = Mutex::new(Some(true));
+        let calls = Cell::new(0);
 
-        enable_once(&dir, || Err("denied"));
+        apply_with(&applied, false, |enabled| {
+            assert!(!enabled);
+            calls.set(calls.get() + 1);
+            Ok(())
+        });
 
-        assert!(!dir.join(OFFERED_FILE_NAME).exists());
-        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(*applied.lock().unwrap(), Some(false));
+    }
+
+    #[test]
+    fn a_failure_is_tried_again_on_the_next_save() {
+        let applied = Mutex::new(None);
+
+        apply_with(&applied, true, |_| Err(io::Error::other("denied")));
+
+        assert_eq!(*applied.lock().unwrap(), None);
     }
 
     #[test]
