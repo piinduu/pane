@@ -9,6 +9,7 @@ use desktop::flyout::{self, Panel};
 use services::appearance::AppearanceWatch;
 use services::apps::AppsWatch;
 use services::audio::AudioWatch;
+use services::autostart;
 use services::battery::BatteryWatch;
 use services::config;
 use services::media::MediaWatch;
@@ -109,6 +110,7 @@ pub fn run() {
             watch_radios(app.handle());
             watch_appearance(app.handle());
             watch_apps(app.handle());
+            autostart::enable_on_first_run(app.handle());
             Ok(())
         })
         .build(context)
