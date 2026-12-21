@@ -79,6 +79,9 @@ pub fn apply_settings(app: &AppHandle, settings: Settings) {
     let handle = app.clone();
     if let Err(error) = app.run_on_main_thread(move || {
         dock::set_user_size(&handle, settings.dock_size);
+        if fullscreen::set_enabled(settings.hide_in_fullscreen) {
+            on_fullscreen_changed();
+        }
     }) {
         eprintln!("the settings could not be applied: {error}");
     }
