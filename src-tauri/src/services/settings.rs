@@ -79,7 +79,9 @@ impl SettingsWatch {
     /// Reads the file now, so that the first settings are there when this returns, and again
     /// after every change. `on_change` gets the settings the first time, on the caller's thread,
     /// and whenever they differ from the last, on the watch's. A file that cannot be read leaves
-    /// the last settings in place, or the defaults at the start.
+    /// the last settings in place. At the start that means the defaults, which `on_change` is not
+    /// told about: a typo must not turn on what the user had turned off. The first file that can
+    /// be read is told.
     pub fn start(path: PathBuf, on_change: impl Fn(Settings) + Send + 'static) -> io::Result<Self> {
         let dir = path.parent().map(PathBuf::from).unwrap_or_default();
         // The apps watch writes the default file, but it may not have by now.
@@ -90,12 +92,17 @@ impl SettingsWatch {
             let _ = sender.send(());
         })?;
 
-        let first = read_settings(&path).unwrap_or_else(|error| {
-            eprintln!("{} could not be read: {error}", path.display());
-            Settings::default()
-        });
-        let current = Arc::new(Mutex::new(first.clone()));
-        on_change(first.clone());
+        let first = match read_settings(&path) {
+            Ok(settings) => Some(settings),
+            Err(error) => {
+                eprintln!("{} could not be read: {error}", path.display());
+                None
+            }
+        };
+        let current = Arc::new(Mutex::new(first.clone().unwrap_or_default()));
+        if let Some(settings) = &first {
+            on_change(settings.clone());
+        }
 
         let shared = current.clone();
         thread::Builder::new()
@@ -115,7 +122,7 @@ impl SettingsWatch {
 fn run(
     path: &Path,
     changes: &mpsc::Receiver<()>,
-    mut last: Settings,
+    mut last: Option<Settings>,
     shared: &Mutex<Settings>,
     on_change: &impl Fn(Settings),
 ) {
@@ -123,9 +130,9 @@ fn run(
         // One save can come as several changes.
         while changes.try_recv().is_ok() {}
         match read_settings(path) {
-            Ok(settings) if settings != last => {
+            Ok(settings) if last.as_ref() != Some(&settings) => {
                 *shared.lock().unwrap_or_else(PoisonError::into_inner) = settings.clone();
-                last = settings.clone();
+                last = Some(settings.clone());
                 on_change(settings);
             }
             Ok(_) => {}
@@ -174,6 +181,49 @@ mod tests {
         let page = settings("[menubar]\nwidgets = [\"music\", \"battery\", \"music\"]").page();
 
         assert_eq!(page.widgets, [Widget::Music, Widget::Battery]);
+    }
+
+    /// Runs the watch on one change of a file with `text`, and counts what it told.
+    fn after_one_save(name: &str, text: &str, last: Option<Settings>) -> (usize, Settings) {
+        let path =
+            std::env::temp_dir().join(format!("pane-settings-{name}-{}", std::process::id()));
+        fs::write(&path, text).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        sender.send(()).unwrap();
+        drop(sender);
+        let shared = Mutex::new(last.clone().unwrap_or_default());
+        let told = std::cell::Cell::new(0);
+
+        run(&path, &receiver, last, &shared, &|_| {
+            told.set(told.get() + 1)
+        });
+
+        let _ = fs::remove_file(&path);
+        (told.get(), shared.into_inner().unwrap())
+    }
+
+    #[test]
+    fn the_first_file_that_can_be_read_is_told_even_if_it_is_the_defaults() {
+        let (told, _) = after_one_save("first", "", None);
+
+        assert_eq!(told, 1);
+    }
+
+    #[test]
+    fn a_save_that_changes_nothing_is_not_told() {
+        let (told, _) = after_one_save("same", "", Some(Settings::default()));
+
+        assert_eq!(told, 0);
+    }
+
+    #[test]
+    fn a_save_that_does_not_parse_keeps_the_last_settings() {
+        let last = settings("[dock]\nsize = 0.8");
+
+        let (told, kept) = after_one_save("typo", "[dock", Some(last.clone()));
+
+        assert_eq!(told, 0);
+        assert_eq!(kept, last);
     }
 
     #[test]
