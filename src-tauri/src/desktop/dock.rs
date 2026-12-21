@@ -1,5 +1,6 @@
-//! The dock: the pinned apps in a bar at the bottom of the primary monitor. Like the menu bars it
-//! reserves its band of the screen, so maximised windows end above it.
+//! The dock: the pinned apps in a bar at the bottom of one monitor, the primary one unless a
+//! fullscreen app covers it. Like the menu bars it reserves its band of the screen, so maximised
+//! windows end above it.
 
 use std::cell::{Cell, RefCell};
 
@@ -9,7 +10,7 @@ use ts_rs::TS;
 use windows::Win32::Foundation::{HWND, RECT};
 
 use super::appbar::{self, Edge, MAX_SHOWN, Placement, Reach};
-use super::monitor;
+use super::{backdrop, fullscreen, monitor, previews};
 use crate::services::apps::AppsWatch;
 
 pub const LABEL: &str = "dock";
@@ -40,6 +41,8 @@ thread_local! {
     static LAID_OUT: Cell<Option<(f64, f64)>> = const { Cell::new(None) };
     /// What the page last showed past the dock. The rest of the window is clipped away.
     static SHOWN: RefCell<Vec<ShownArea>> = const { RefCell::new(Vec::new()) };
+    /// The monitor the dock was last placed on.
+    static PLACED_ON: Cell<Option<RECT>> = const { Cell::new(None) };
 }
 
 /// Registers the dock as an app bar and shows it, still empty, at the bottom of the screen.
@@ -82,17 +85,16 @@ pub fn resize(app: &AppHandle, width: f64, height: f64) {
     LAID_OUT.set(Some((width, height)));
     place(app);
     // A new size covers another part of the wallpaper.
-    super::backdrop::refresh_dock(app);
+    backdrop::refresh_dock(app);
 }
 
-/// Puts the dock at the bottom of the primary monitor, at that monitor's scale, and keeps its
-/// icons sharp at that scale.
+/// Puts the dock at the bottom of its monitor, at that monitor's scale, and keeps its icons sharp
+/// at that scale.
 pub fn place(app: &AppHandle) {
     let Some((width, height)) = LAID_OUT.get() else {
         return;
     };
-    let (Some(window), Some(monitor)) = (app.get_webview_window(LABEL), primary_monitor(app))
-    else {
+    let (Some(window), Some(monitor)) = (app.get_webview_window(LABEL), dock_monitor(app)) else {
         return;
     };
     let scale = monitor.scale_factor();
@@ -104,8 +106,9 @@ pub fn place(app: &AppHandle) {
                 placement(width, height, scale),
             )
             .and_then(|()| reach(hwnd, scale));
-            if let Err(error) = placed {
-                eprintln!("the dock could not be placed: {error}");
+            match placed {
+                Ok(()) => PLACED_ON.set(Some(monitor::rect_of(&monitor))),
+                Err(error) => eprintln!("the dock could not be placed: {error}"),
             }
         }
         Err(error) => eprintln!("the dock could not be placed: {error}"),
@@ -115,6 +118,22 @@ pub fn place(app: &AppHandle) {
     }
 }
 
+/// Moves the dock to the monitor it belongs on after a fullscreen app has covered the one it was
+/// on, or stopped covering the one it belongs on.
+pub fn follow(app: &AppHandle) {
+    let Some(monitor) = dock_monitor(app) else {
+        return;
+    };
+    if PLACED_ON.get() == Some(monitor::rect_of(&monitor)) {
+        return;
+    }
+    // What the dock showed past its band belonged to the monitor it leaves.
+    SHOWN.take();
+    previews::hide();
+    place(app);
+    backdrop::refresh_dock(app);
+}
+
 /// Shows `areas` of the window past the dock, such as the name of the app under the mouse or the
 /// previews of its windows, and clips the rest away.
 pub fn set_shown(app: &AppHandle, areas: Vec<ShownArea>) -> Result<(), String> {
@@ -122,8 +141,7 @@ pub fn set_shown(app: &AppHandle, areas: Vec<ShownArea>) -> Result<(), String> {
         return Err(format!("impossible areas to show: {areas:?}"));
     }
     SHOWN.replace(areas);
-    let (Some(window), Some(monitor)) = (app.get_webview_window(LABEL), primary_monitor(app))
-    else {
+    let (Some(window), Some(monitor)) = (app.get_webview_window(LABEL), dock_monitor(app)) else {
         return Err("the dock or its monitor is missing".into());
     };
     let hwnd = window.hwnd().map_err(|error| error.to_string())?;
@@ -165,9 +183,9 @@ fn valid_area(area: &ShownArea) -> bool {
         && area.height >= 0.0
 }
 
-/// Size in physical pixels of the icons on the primary monitor, where the dock is.
+/// Size in physical pixels of the icons on the monitor where the dock is.
 pub fn icon_size(app: &AppHandle) -> u32 {
-    icon_pixels(primary_monitor(app).map_or(1.0, |monitor| monitor.scale_factor()))
+    icon_pixels(dock_monitor(app).map_or(1.0, |monitor| monitor.scale_factor()))
 }
 
 pub fn unregister(app: &AppHandle) {
@@ -177,6 +195,47 @@ pub fn unregister(app: &AppHandle) {
     if let Some(hwnd) = hwnd {
         appbar::remove(hwnd);
     }
+}
+
+/// The monitor the dock belongs on: the primary one, or the first other one a fullscreen app does
+/// not cover when it covers the primary.
+fn dock_monitor(app: &AppHandle) -> Option<Monitor> {
+    let primary = primary_monitor(app)?;
+    let monitors = app
+        .available_monitors()
+        .inspect_err(|error| eprintln!("the monitors could not be listed: {error}"))
+        .unwrap_or_default();
+    let rects: Vec<RECT> = monitors.iter().map(monitor::rect_of).collect();
+    let covered: Vec<RECT> = fullscreen::covered()
+        .into_iter()
+        .filter_map(monitor::rect)
+        .collect();
+    let chosen = choose(
+        &rects,
+        monitor::rect_of(&primary),
+        &covered,
+        PLACED_ON.get(),
+    );
+    Some(
+        monitors
+            .into_iter()
+            .find(|monitor| monitor::rect_of(monitor) == chosen)
+            .unwrap_or(primary),
+    )
+}
+
+/// `preferred` unless a fullscreen app covers it; then the first of `monitors` that none covers,
+/// and if all are covered, the one the dock is on (it is hidden there anyway).
+fn choose(monitors: &[RECT], preferred: RECT, covered: &[RECT], current: Option<RECT>) -> RECT {
+    if !covered.contains(&preferred) {
+        return preferred;
+    }
+    monitors
+        .iter()
+        .find(|monitor| !covered.contains(monitor))
+        .copied()
+        .or(current)
+        .unwrap_or(preferred)
 }
 
 fn primary_monitor(app: &AppHandle) -> Option<Monitor> {
@@ -211,6 +270,64 @@ fn placement(width: f64, height: f64, scale: f64) -> Placement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const fn monitor_between(left: i32, right: i32) -> RECT {
+        RECT {
+            left,
+            top: 0,
+            right,
+            bottom: 1080,
+        }
+    }
+
+    const PRIMARY: RECT = monitor_between(0, 1920);
+    const SECOND: RECT = monitor_between(-1920, 0);
+    const THIRD: RECT = monitor_between(1920, 3840);
+
+    #[test]
+    fn the_dock_stays_on_the_primary_monitor_when_nothing_covers_it() {
+        let chosen = choose(&[PRIMARY, SECOND], PRIMARY, &[SECOND], Some(SECOND));
+        assert_eq!(chosen, PRIMARY);
+    }
+
+    #[test]
+    fn the_dock_leaves_a_covered_primary_monitor_for_a_free_one() {
+        let chosen = choose(
+            &[PRIMARY, SECOND, THIRD],
+            PRIMARY,
+            &[PRIMARY],
+            Some(PRIMARY),
+        );
+        assert_eq!(chosen, SECOND);
+    }
+
+    #[test]
+    fn the_dock_skips_covered_monitors_when_it_leaves() {
+        let chosen = choose(
+            &[PRIMARY, SECOND, THIRD],
+            PRIMARY,
+            &[PRIMARY, SECOND],
+            Some(PRIMARY),
+        );
+        assert_eq!(chosen, THIRD);
+    }
+
+    #[test]
+    fn the_dock_stays_where_it_is_when_every_monitor_is_covered() {
+        let chosen = choose(
+            &[PRIMARY, SECOND],
+            PRIMARY,
+            &[PRIMARY, SECOND],
+            Some(SECOND),
+        );
+        assert_eq!(chosen, SECOND);
+    }
+
+    #[test]
+    fn the_dock_with_no_place_yet_takes_the_preferred_monitor_when_all_are_covered() {
+        let chosen = choose(&[PRIMARY], PRIMARY, &[PRIMARY], None);
+        assert_eq!(chosen, PRIMARY);
+    }
 
     #[test]
     fn the_band_includes_the_margin_under_the_dock() {

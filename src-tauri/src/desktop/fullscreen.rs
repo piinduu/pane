@@ -43,6 +43,11 @@ pub fn unwatch() {
     }
 }
 
+/// The monitors a fullscreen app covers as of the last `refresh`.
+pub fn covered() -> Vec<HMONITOR> {
+    APPS.with_borrow(|apps| monitors(apps))
+}
+
 pub fn refresh() -> Vec<HMONITOR> {
     let foreground = unsafe { GetForegroundWindow() };
 
