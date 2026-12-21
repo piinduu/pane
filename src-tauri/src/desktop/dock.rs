@@ -29,7 +29,7 @@ const ABOVE: f64 = 400.0;
 /// Logical height of the monitor the dock is drawn at full size on: a 27 inch screen at 1440p.
 const FULL_SIZE_HEIGHT: f64 = 1440.0;
 /// How small the dock gets on a short monitor, as a share of its full size.
-const SMALLEST: f64 = 0.8;
+const SMALLEST: f64 = 0.7;
 /// Tells the page how big to draw the dock, as a share of its full size.
 const SCALE_EVENT: &str = "dock-scale-changed";
 
@@ -140,13 +140,11 @@ fn size_on(monitor: &Monitor) -> f64 {
     size_for(f64::from(monitor.size().height) / monitor.scale_factor())
 }
 
-/// A short screen gets a smaller dock, so that it takes about as much room in millimetres as on
-/// a tall one: the width of a monitor grows with its height, and pixels get bigger as it shrinks,
-/// so the size follows the square root of the height. The icons stay a whole number of pixels.
+/// A short screen gets a smaller dock, in the same proportion as the screen, so that it takes the
+/// same share of the height as on a 1440p one. Keeping the icons the same size in millimetres
+/// would leave them looking big on a small screen. The icons stay a whole number of pixels.
 fn size_for(logical_height: f64) -> f64 {
-    let share = (logical_height / FULL_SIZE_HEIGHT)
-        .sqrt()
-        .clamp(SMALLEST, 1.0);
+    let share = (logical_height / FULL_SIZE_HEIGHT).clamp(SMALLEST, 1.0);
     (ICON_SIZE * share).round() / ICON_SIZE
 }
 
@@ -466,8 +464,8 @@ mod tests {
     }
 
     #[test]
-    fn a_1080p_monitor_gets_icons_of_42_pixels() {
-        assert_eq!(ICON_SIZE * size_for(1080.0), 42.0);
+    fn a_1080p_monitor_gets_icons_of_36_pixels() {
+        assert_eq!(ICON_SIZE * size_for(1080.0), 36.0);
     }
 
     #[test]
@@ -477,7 +475,7 @@ mod tests {
 
     #[test]
     fn the_icons_are_read_at_the_size_they_are_drawn() {
-        assert_eq!(icon_pixels(1.0, 0.875), 42);
+        assert_eq!(icon_pixels(1.0, 0.75), 36);
         assert_eq!(icon_pixels(1.5, 1.0), 72);
     }
 
