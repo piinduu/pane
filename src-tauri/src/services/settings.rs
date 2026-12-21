@@ -10,12 +10,13 @@ use std::thread;
 use serde::Serialize;
 use ts_rs::TS;
 
-use super::config::{self, Config, Glass, Widget};
+use super::config::{self, Config, Glass, Shell, Widget};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub autostart: bool,
     pub hide_in_fullscreen: bool,
+    pub shell: Shell,
     pub dock_size: f64,
     pub widgets: Vec<Widget>,
     pub glass: Glass,
@@ -26,6 +27,7 @@ impl From<&Config> for Settings {
         Self {
             autostart: config.general.autostart,
             hide_in_fullscreen: config.general.hide_in_fullscreen,
+            shell: config.general.shell,
             dock_size: config.dock.size,
             widgets: config.menubar.widgets.clone(),
             glass: config.theme.glass,

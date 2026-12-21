@@ -42,6 +42,7 @@ is saved. Every key is optional, and the file below is what Pane does without it
 [general]
 autostart = true             # start at sign-in; false removes the scheduled task
 hide_in_fullscreen = true    # hide the bars on a monitor that a fullscreen app covers
+shell = "pane"               # "windows" gives the taskbar back and draws no dock
 
 [menubar]
 # From left to right, before the clock, which is always last.
