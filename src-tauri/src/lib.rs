@@ -239,11 +239,12 @@ fn watch_settings(app: &AppHandle) {
             return;
         }
     };
-    let emitter = app.clone();
+    let handle = app.clone();
     let started = SettingsWatch::start(path, move |settings| {
-        if let Err(error) = emitter.emit(SETTINGS_EVENT, settings.page()) {
+        if let Err(error) = handle.emit(SETTINGS_EVENT, settings.page()) {
             eprintln!("the settings could not be sent: {error}");
         }
+        desktop::apply_settings(&handle, settings);
     });
     match started {
         Ok(watch) => {
