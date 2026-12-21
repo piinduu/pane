@@ -21,7 +21,7 @@ transparency effects off or battery saver on, Pane falls back to a solid backgro
 - **Windows taskbar** hidden while Pane runs and put back when it exits, also after a crash or a
   restart of Explorer. Pane does not replace `explorer.exe`.
 - **Autostart**: a release build starts at sign-in, through a scheduled task that the uninstaller
-  removes.
+  removes. `general.autostart` in `config.toml` turns it off.
 
 ## Status
 
@@ -36,7 +36,28 @@ signed, so SmartScreen will warn when you run it.
 ## Settings
 
 `%APPDATA%\com.piinduu.pane\config.toml` is created on the first run and applies as soon as it
-is saved. Today it holds the apps pinned to the dock, each with an optional name and icon.
+is saved. Every key is optional, and the file below is what Pane does without it.
+
+```toml
+[general]
+autostart = true             # start at sign-in; false removes the scheduled task
+hide_in_fullscreen = true    # hide the bars on a monitor that a fullscreen app covers
+
+[menubar]
+# From left to right, before the clock, which is always last.
+widgets = ["tray-icons", "music", "network", "volume", "battery", "control-center"]
+
+[theme]
+glass = "auto"               # "off" draws solid bars and panels
+
+[dock]
+size = 1.0                   # 0.5 to 1.5, on top of the size that fits the monitor
+
+[[dock.apps]]                # the apps pinned to the dock, each with an optional name and icon
+app = "Microsoft.Windows.Explorer"
+```
+
+A file that does not parse is ignored until it does, and Pane keeps what it had.
 
 ## Requirements
 
