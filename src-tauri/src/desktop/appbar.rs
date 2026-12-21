@@ -12,9 +12,9 @@ use windows::Win32::UI::Shell::{
     RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    RegisterWindowMessageW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
-    WINDOWPOS, WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_NCDESTROY,
-    WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING,
+    IsIconic, RegisterWindowMessageW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowPos, ShowWindow, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_NCDESTROY, WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING,
 };
 use windows::core::w;
 
@@ -368,6 +368,12 @@ unsafe extern "system" fn subclass_proc(
         }
         WM_WINDOWPOSCHANGED => {
             unsafe { SHAppBarMessage(ABM_WINDOWPOSCHANGED, &mut data(hwnd)) };
+            // Windows 11 minimizes the windows of a monitor that goes away, and a bar has nowhere
+            // to be minimized to. Restoring it runs WM_WINDOWPOSCHANGING, which puts it back in its
+            // band on whichever monitor it was placed on meanwhile.
+            if unsafe { IsIconic(hwnd) }.as_bool() {
+                let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+            }
         }
         WM_ACTIVATE => {
             unsafe { SHAppBarMessage(ABM_ACTIVATE, &mut data(hwnd)) };
