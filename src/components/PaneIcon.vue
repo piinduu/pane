@@ -1,8 +1,7 @@
 <template>
   <svg class="pane-icon" viewBox="0 0 24 24" aria-hidden="true">
-    <rect class="pane-icon__frame" x="2.5" y="2.5" width="19" height="19" rx="5" />
-    <rect class="pane-icon__pane" x="6.2" y="6.2" width="4.6" height="11.6" rx="1.4" />
-    <rect class="pane-icon__pane" x="13.2" y="6.2" width="4.6" height="5.4" rx="1.4" />
+    <rect class="pane-icon__glass" x="3" y="3" width="18" height="18" rx="5.5" />
+    <path class="pane-icon__shine" d="M7.4 10.6 10.6 7.4M7.4 15.6 15.6 7.4" />
   </svg>
 </template>
 
@@ -13,13 +12,17 @@
   height: 1em;
 }
 
-.pane-icon__frame {
+.pane-icon__glass {
+  fill: currentColor;
+  fill-opacity: 0.16;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+
+.pane-icon__shine {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.7;
-}
-
-.pane-icon__pane {
-  fill: currentColor;
+  stroke-linecap: round;
 }
 </style>
