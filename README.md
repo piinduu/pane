@@ -1,14 +1,42 @@
 # Pane
 
-A lightweight macOS-style desktop shell for Windows 11: a top menu bar and a bottom dock,
+A macOS-style desktop shell for Windows 11: a menu bar at the top and a dock at the bottom,
 built with Tauri 2, Rust and Vue 3.
 
-The goal is to look good while staying light enough for low-end hardware: near-zero CPU
-at idle, no animation loops, and glass effects rendered by DWM instead of the web view.
+The goal is to look good while staying light enough for low-end hardware. The glass is not
+rendered live: Rust blurs the wallpaper once per change and the web view only shows a still
+image, so there are no animation loops and CPU use at idle is close to zero. If Windows has
+transparency effects off or battery saver on, Pane falls back to a solid background.
+
+## What it does
+
+- **Menu bar** on every monitor, reserving its space with an AppBar so maximized windows stay
+  below it. It has a clock that opens Windows' notifications and calendar, now-playing controls,
+  network, volume with a list of output devices, battery, a control center with Wi-Fi, Bluetooth
+  and appearance, and a button that opens the hidden tray icons.
+- **Dock** at the bottom of one monitor at a time. It shows the apps pinned in `config.toml`
+  and a mark under the ones that are running, opens live previews of an app's windows, and has a
+  button for Start. It moves to the monitor where the mouse rests against the bottom edge, and
+  leaves a monitor that a fullscreen app covers.
+- **Windows taskbar** hidden while Pane runs and put back when it exits, also after a crash or a
+  restart of Explorer. Pane does not replace `explorer.exe`.
+- **Autostart**: a release build starts at sign-in, through a scheduled task that the uninstaller
+  removes.
 
 ## Status
 
-Early development. Nothing is usable yet.
+Early development, version 0.1. It is used daily on Windows 11 (build 26300), with one and two
+monitors at 100% scale. Other scales, laptops with a battery and Wi-Fi have only been tested with
+unit tests. Memory is dominated by WebView2: about 270 MB in total with two monitors, which
+is on the list to reduce.
+
+There are no published releases yet. To get an installer, build it (see below). It is not code
+signed, so SmartScreen will warn when you run it.
+
+## Settings
+
+`%APPDATA%\com.piinduu.pane\config.toml` is created on the first run and applies as soon as it
+is saved. Today it holds the apps pinned to the dock, each with an optional name and icon.
 
 ## Requirements
 
@@ -21,7 +49,8 @@ Early development. Nothing is usable yet.
 
 ```sh
 npm install
-npm run tauri dev
+npm run tauri dev       # development
+npm run tauri build     # installer, in src-tauri/target/release/bundle/nsis/
 ```
 
 Checks run in CI:
@@ -33,3 +62,8 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE). You can use, change and share Pane for any noncommercial
+purpose, but not sell it or use it in a commercial product.
