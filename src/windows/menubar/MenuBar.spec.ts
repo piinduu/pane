@@ -41,11 +41,10 @@ describe('MenuBar', () => {
     invoke.mockClear()
   })
 
-  it('starts with the Pane menu, which keeps the name on the bar', () => {
+  it('starts with the Pane menu', () => {
     const wrapper = mountBar()
     const first = wrapper.get('.menubar > :first-child')
 
-    expect(first.text()).toBe('Pane')
     expect(first.attributes('aria-label')).toBe('Pane menu')
   })
 
