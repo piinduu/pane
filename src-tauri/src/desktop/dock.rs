@@ -61,6 +61,9 @@ thread_local! {
     static SCALE_SENT: Cell<Option<f64>> = const { Cell::new(None) };
     /// Whether the dock is put away because the user left the bottom of the screen to Windows.
     static SUSPENDED: Cell<bool> = const { Cell::new(false) };
+    /// Whether the dock waits for the Windows taskbar to go, so that it is not placed above it and
+    /// moved down a moment later.
+    static HELD: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Registers the dock as an app bar and shows it, still empty, at the bottom of the screen.
@@ -106,13 +109,27 @@ pub fn resize(app: &AppHandle, width: f64, height: f64) {
     backdrop::refresh_dock(app);
 }
 
+/// Keeps the dock where it is, as the single pixel `setup` left it, until `release`.
+pub fn hold() {
+    HELD.set(true);
+}
+
+/// Lets the dock take its place, if the page has already said how big it is.
+pub fn release(app: &AppHandle) {
+    if !HELD.replace(false) {
+        return;
+    }
+    place(app);
+    backdrop::refresh_dock(app);
+}
+
 /// Puts the dock at the bottom of its monitor, at that monitor's scale, and keeps its icons sharp
 /// at that scale.
 pub fn place(app: &AppHandle) {
     let Some((width, height)) = LAID_OUT.get() else {
         return;
     };
-    if SUSPENDED.get() {
+    if SUSPENDED.get() || HELD.get() {
         return;
     }
     let (Some(window), Some(monitor)) = (app.get_webview_window(LABEL), dock_monitor(app)) else {

@@ -53,44 +53,74 @@ pub fn hide(dir: &Path) {
 /// the taskbar comes back shown. Explorer may also not have been running when Pane started, and
 /// then nothing was hidden yet.
 pub fn rehide(dir: &Path) {
+    if let Some(pending) = begin(dir)
+        && pending.apply()
+    {
+        finish(dir, &pending);
+    }
+}
+
+/// A taskbar that is to be hidden, but whose auto-hide has not been turned on yet. Turning it on
+/// makes Explorer lay everything out again and takes about 400 ms, so `apply` can run on another
+/// thread while the rest of the start goes on.
+pub struct Pending {
+    /// An `HWND`, as a number so that it can cross threads: it is only a handle to Explorer's window.
+    taskbar: isize,
+    process: u32,
+    state: u32,
+}
+
+/// Saves the user's setting and finds the taskbar, without changing anything yet. `None` if there
+/// is nothing to hide.
+pub fn begin(dir: &Path) -> Option<Pending> {
     // Without the taskbar its state reads as 0, the same as "always shown", and saving that could
     // later undo a user's own auto-hide. It is missing while Explorer starts or restarts.
     let Some(taskbar) = taskbar() else {
         eprintln!("the taskbar is not there yet, so it stays as it is");
-        return;
+        return None;
     };
-    // Hidden without auto-hide, the taskbar would still keep its strip of the screen empty.
-    if set_auto_hide(dir, taskbar) {
-        hide_taskbars(dir, process_of(taskbar));
+    let state = state(taskbar);
+    // A saved setting is the user's from before Pane changed it; the current one is Explorer's
+    // after a restart.
+    if state & ABS_AUTOHIDE == 0
+        && saved(&dir.join(SETTING_FILE_NAME)).is_none()
+        && let Err(error) = save(&dir.join(SETTING_FILE_NAME), state)
+    {
+        // Changing it without a copy could leave it changed for good after a crash.
+        eprintln!("the taskbar setting could not be saved, so it stays as it is: {error}");
+        return None;
     }
+    Some(Pending {
+        taskbar: taskbar.0 as isize,
+        process: process_of(taskbar),
+        state,
+    })
+}
+
+impl Pending {
+    /// Turns auto-hide on, and tells whether the taskbar now hides itself. Hidden without auto-hide,
+    /// the taskbar would still keep its strip of the screen empty. Safe to call from any thread.
+    pub fn apply(&self) -> bool {
+        let taskbar = HWND(self.taskbar as *mut _);
+        // Already set: by the user, or by Pane before a broadcast that was not a restart.
+        if self.state & ABS_AUTOHIDE != 0 {
+            return true;
+        }
+        set(taskbar, self.state | ABS_AUTOHIDE);
+        state(taskbar) & ABS_AUTOHIDE != 0
+    }
+}
+
+/// Hides the taskbar windows once `Pending::apply` has turned auto-hide on. Must run on the thread
+/// that handles messages, since it watches Explorer with a hook.
+pub fn finish(dir: &Path, pending: &Pending) {
+    hide_taskbars(dir, pending.process);
 }
 
 /// Puts back what Pane changed, as saved in `dir`.
 pub fn restore(dir: &Path) {
     show_taskbars(dir);
     restore_auto_hide(dir);
-}
-
-/// Turns auto-hide on after saving the user's setting, and tells whether the taskbar now hides
-/// itself.
-fn set_auto_hide(dir: &Path, taskbar: HWND) -> bool {
-    let current = state(taskbar);
-    // Already set: by the user, or by Pane before a broadcast that was not a restart.
-    if current & ABS_AUTOHIDE != 0 {
-        return true;
-    }
-    let path = dir.join(SETTING_FILE_NAME);
-    // A saved setting is the user's from before Pane changed it; the current one is Explorer's
-    // after a restart.
-    if saved(&path).is_none()
-        && let Err(error) = save(&path, current)
-    {
-        // Changing it without a copy could leave it changed for good after a crash.
-        eprintln!("the taskbar setting could not be saved, so it stays as it is: {error}");
-        return false;
-    }
-    set(taskbar, current | ABS_AUTOHIDE);
-    state(taskbar) & ABS_AUTOHIDE != 0
 }
 
 fn restore_auto_hide(dir: &Path) {
