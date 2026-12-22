@@ -65,15 +65,46 @@ pub fn setup(app: &AppHandle) {
     APP.get_or_init(|| app.clone());
     // First, so that the bars are placed against the hidden taskbar and not moved again.
     restore_taskbar_on_panic();
-    if let Some(dir) = state_dir(app) {
-        taskbar::hide(&dir);
-    }
+    hide_taskbar_in_background(app);
     fullscreen::watch(on_fullscreen_changed);
     edge::watch(on_edge_reached, on_edge_closed);
     watch_display_from_dock(app);
     watch_wallpaper(app);
     dock::setup(app, DOCK_EVENTS);
     sync_monitors();
+}
+
+// Turning on the taskbar's auto-hide takes Explorer about 400 ms, and the first windows are not
+// worth waiting for it. The dock is: placed above the taskbar, it would drop when the taskbar goes.
+fn hide_taskbar_in_background(app: &AppHandle) {
+    let Some(dir) = state_dir(app) else {
+        return;
+    };
+    taskbar::restore(&dir);
+    let Some(pending) = taskbar::begin(&dir) else {
+        return;
+    };
+    dock::hold();
+    let handle = app.clone();
+    let worker = thread::Builder::new()
+        .name("taskbar".into())
+        .spawn(move || {
+            let applied = pending.apply();
+            let finishing = handle.clone();
+            let result = handle.run_on_main_thread(move || {
+                if applied {
+                    taskbar::finish(&dir, &pending);
+                }
+                dock::release(&finishing);
+            });
+            if let Err(error) = result {
+                eprintln!("the taskbar could not be hidden: {error}");
+            }
+        });
+    if let Err(error) = worker {
+        eprintln!("the taskbar thread could not start: {error}");
+        dock::release(app);
+    }
 }
 
 /// Puts what the user chose into effect. Called from the thread that reads the file, and again

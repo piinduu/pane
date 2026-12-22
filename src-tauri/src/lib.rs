@@ -106,6 +106,8 @@ pub fn run() {
             _ => {}
         })
         .setup(|app| {
+            // First: its icons take longer than the windows, and the dock waits for them.
+            watch_apps(app.handle());
             desktop::setup(app.handle());
             // After the windows exist: starting it before them made WebView2 run one more
             // renderer process (~30 MB, measured in release).
@@ -117,7 +119,6 @@ pub fn run() {
             watch_radios(app.handle());
             watch_appearance(app.handle());
             watch_settings(app.handle());
-            watch_apps(app.handle());
             Ok(())
         })
         .build(context)
