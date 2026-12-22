@@ -68,6 +68,9 @@ pub struct Pending {
     taskbar: isize,
     process: u32,
     state: u32,
+    /// The taskbars on screen when it began. Once auto-hide is on, Explorer takes them off the
+    /// screen by itself, and they still have to be hidden for good.
+    shown: Vec<isize>,
 }
 
 /// Saves the user's setting and finds the taskbar, without changing anything yet. `None` if there
@@ -94,6 +97,11 @@ pub fn begin(dir: &Path) -> Option<Pending> {
         taskbar: taskbar.0 as isize,
         process: process_of(taskbar),
         state,
+        shown: taskbars()
+            .into_iter()
+            .filter(|&taskbar| is_shown(taskbar))
+            .map(|taskbar| taskbar.0 as isize)
+            .collect(),
     })
 }
 
@@ -114,7 +122,7 @@ impl Pending {
 /// Hides the taskbar windows once `Pending::apply` has turned auto-hide on. Must run on the thread
 /// that handles messages, since it watches Explorer with a hook.
 pub fn finish(dir: &Path, pending: &Pending) {
-    hide_taskbars(dir, pending.process);
+    hide_taskbars(dir, pending.process, &pending.shown);
 }
 
 /// Puts back what Pane changed, as saved in `dir`.
@@ -150,7 +158,7 @@ fn restore_auto_hide(dir: &Path) {
     }
 }
 
-fn hide_taskbars(dir: &Path, explorer_process: u32) {
+fn hide_taskbars(dir: &Path, explorer_process: u32, shown_before: &[isize]) {
     // Process 0 means the taskbar is already gone, and a hook on it would watch every process.
     if explorer_process == 0 {
         return;
@@ -158,7 +166,10 @@ fn hide_taskbars(dir: &Path, explorer_process: u32) {
     let marker = dir.join(HIDDEN_MARKER_FILE_NAME);
     // Watched first: a taskbar Explorer creates while they are listed is then hidden as it shows.
     watch_shows(explorer_process);
-    let shown: Vec<HWND> = taskbars().into_iter().filter(|&t| is_shown(t)).collect();
+    let shown: Vec<HWND> = taskbars()
+        .into_iter()
+        .filter(|&t| is_shown(t) || shown_before.contains(&(t.0 as isize)))
+        .collect();
     if !should_hide(!shown.is_empty(), marker.exists()) {
         unwatch_shows();
         return;

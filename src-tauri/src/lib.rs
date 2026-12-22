@@ -41,6 +41,7 @@ pub fn run() {
     tauri::Builder::default()
         // Must be registered first so a second launch exits before creating any window.
         .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {}))
+        .plugin(desktop::start_plugin())
         .manage(desktop::Backdrops::default())
         .invoke_handler(tauri::generate_handler![
             commands::activate_app,

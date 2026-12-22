@@ -17,7 +17,8 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::{panic, thread};
 
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::plugin::TauriPlugin;
+use tauri::{AppHandle, Manager, WebviewWindow, Wry};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
@@ -61,11 +62,22 @@ thread_local! {
     static SHELL: Cell<Shell> = const { Cell::new(Shell::Pane) };
 }
 
+/// Starts hiding the Windows taskbar before any window exists, so that the wait for Explorer runs
+/// while they are made. Registered right after the single-instance plugin: a second launch has
+/// already exited by then, and must not touch the taskbar of the first.
+pub fn start_plugin() -> TauriPlugin<Wry> {
+    tauri::plugin::Builder::new("taskbar-start")
+        .setup(|app, _| {
+            APP.get_or_init(|| app.clone());
+            restore_taskbar_on_panic();
+            hide_taskbar_in_background(app);
+            Ok(())
+        })
+        .build()
+}
+
 pub fn setup(app: &AppHandle) {
     APP.get_or_init(|| app.clone());
-    // First, so that the bars are placed against the hidden taskbar and not moved again.
-    restore_taskbar_on_panic();
-    hide_taskbar_in_background(app);
     fullscreen::watch(on_fullscreen_changed);
     edge::watch(on_edge_reached, on_edge_closed);
     watch_display_from_dock(app);
@@ -74,14 +86,10 @@ pub fn setup(app: &AppHandle) {
     sync_monitors();
 }
 
-// Turning on the taskbar's auto-hide takes Explorer about 400 ms, and the first windows are not
-// worth waiting for it. The dock is: placed above the taskbar, it would drop when the taskbar goes.
+// Turning on the taskbar's auto-hide takes Explorer about 400 ms, and the windows are not worth
+// waiting for it. The dock is: placed above the taskbar, it would drop when the taskbar goes.
 fn hide_taskbar_in_background(app: &AppHandle) {
     let Some(dir) = state_dir(app) else {
-        return;
-    };
-    taskbar::restore(&dir);
-    let Some(pending) = taskbar::begin(&dir) else {
         return;
     };
     dock::hold();
@@ -89,11 +97,12 @@ fn hide_taskbar_in_background(app: &AppHandle) {
     let worker = thread::Builder::new()
         .name("taskbar".into())
         .spawn(move || {
-            let applied = pending.apply();
+            taskbar::restore(&dir);
+            let pending = taskbar::begin(&dir).filter(taskbar::Pending::apply);
             let finishing = handle.clone();
             let result = handle.run_on_main_thread(move || {
-                if applied {
-                    taskbar::finish(&dir, &pending);
+                if let Some(pending) = &pending {
+                    taskbar::finish(&dir, pending);
                 }
                 dock::release(&finishing);
             });
