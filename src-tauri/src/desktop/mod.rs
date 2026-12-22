@@ -15,6 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::time::Duration;
 use std::{panic, thread};
 
 use tauri::plugin::TauriPlugin;
@@ -30,6 +31,9 @@ pub use backdrop::Backdrops;
 
 // Windows sends several display messages per change, and DPI and work areas settle a bit later.
 const DISPLAY_SETTLE_MS: u32 = 300;
+
+// The longest the dock waits for Explorer to turn on the taskbar's auto-hide.
+const TASKBAR_WAIT: Duration = Duration::from_secs(5);
 
 /// WebView2 arguments for every Pane window. All webviews share one browser process and profile,
 /// so they must use exactly the same arguments or creating the next one fails.
@@ -77,7 +81,6 @@ pub fn start_plugin() -> TauriPlugin<Wry> {
 }
 
 pub fn setup(app: &AppHandle) {
-    APP.get_or_init(|| app.clone());
     fullscreen::watch(on_fullscreen_changed);
     edge::watch(on_edge_reached, on_edge_closed);
     watch_display_from_dock(app);
@@ -92,17 +95,26 @@ fn hide_taskbar_in_background(app: &AppHandle) {
     let Some(dir) = state_dir(app) else {
         return;
     };
+    taskbar::restore(&dir);
     dock::hold();
     let handle = app.clone();
+    let worker_dir = dir.clone();
     let worker = thread::Builder::new()
         .name("taskbar".into())
         .spawn(move || {
-            taskbar::restore(&dir);
-            let pending = taskbar::begin(&dir).filter(taskbar::Pending::apply);
+            let pending = panic::catch_unwind(|| {
+                let pending = taskbar::begin(&worker_dir)?;
+                pending.apply().then_some(pending)
+            })
+            .unwrap_or(None);
             let finishing = handle.clone();
             let result = handle.run_on_main_thread(move || {
                 if let Some(pending) = &pending {
-                    taskbar::finish(&dir, pending);
+                    if SHELL.get() == Shell::Windows {
+                        taskbar::restore(&dir);
+                    } else {
+                        taskbar::finish(&dir, pending);
+                    }
                 }
                 dock::release(&finishing);
             });
@@ -110,9 +122,27 @@ fn hide_taskbar_in_background(app: &AppHandle) {
                 eprintln!("the taskbar could not be hidden: {error}");
             }
         });
-    if let Err(error) = worker {
-        eprintln!("the taskbar thread could not start: {error}");
-        dock::release(app);
+    match worker {
+        Ok(_) => release_dock_after(app, TASKBAR_WAIT),
+        Err(error) => {
+            eprintln!("the taskbar thread could not start: {error}");
+            dock::release(app);
+        }
+    }
+}
+
+// A Windows that never answers must not leave the dock as a single pixel.
+fn release_dock_after(app: &AppHandle, wait: Duration) {
+    let handle = app.clone();
+    let spawned = thread::Builder::new()
+        .name("dock-release".into())
+        .spawn(move || {
+            thread::sleep(wait);
+            let released = handle.clone();
+            let _ = handle.run_on_main_thread(move || dock::release(&released));
+        });
+    if let Err(error) = spawned {
+        eprintln!("the dock release could not be scheduled: {error}");
     }
 }
 
@@ -145,6 +175,7 @@ fn set_shell(app: &AppHandle, shell: Shell) {
             // A dock hidden by a fullscreen app is not ours to show again when it is brought back.
             HIDDEN.with_borrow_mut(|hidden| hidden.remove(dock::LABEL));
             dock::suspend(app);
+            taskbar::cancel();
             taskbar::restore(&dir);
         }
         Shell::Pane => {
@@ -198,6 +229,7 @@ pub fn teardown(app: &AppHandle) {
     edge::unwatch();
     menubar::unregister_all(app);
     dock::unregister(app);
+    taskbar::cancel();
     if let Some(dir) = state_dir(app) {
         taskbar::restore(&dir);
     }
