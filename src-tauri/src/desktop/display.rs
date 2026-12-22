@@ -11,7 +11,6 @@ thread_local! {
     static ON_CHANGE: Cell<Option<fn()>> = const { Cell::new(None) };
 }
 
-/// Calls `on_change` when Windows reports a display change to `hwnd`.
 pub fn watch(hwnd: HWND, on_change: fn()) -> bool {
     ON_CHANGE.set(Some(on_change));
     unsafe { SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, 0) }.as_bool()

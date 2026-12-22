@@ -17,7 +17,6 @@ export function setVolume(level: number): void {
   )
 }
 
-/** Makes the output device with this id the default for everything. */
 export function setAudioOutput(id: string): void {
   invoke('set_audio_output', { id }).catch((error: unknown) => {
     console.error('the output device could not be changed:', error)

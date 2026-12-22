@@ -10,7 +10,6 @@ use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::core::{Error, PCWSTR, PWSTR, Result, RuntimeType};
 use windows_future::{AsyncOperationCompletedHandler, IAsyncOperation};
 
-/// Keeps COM initialised on the current thread while it lives.
 pub struct Com(());
 
 impl Com {

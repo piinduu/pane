@@ -27,7 +27,6 @@ pub struct DockApp {
     /// has none for the app.
     pub icon: Option<String>,
     pub pinned: bool,
-    /// Whether the app has at least one app window.
     pub running: bool,
 }
 
@@ -37,7 +36,6 @@ enum Message {
     Windows(Vec<AppWindow>),
 }
 
-/// What the dock shows, and how to tell which of its apps a window belongs to.
 #[derive(Default)]
 struct DockState {
     apps: Option<Vec<DockApp>>,
@@ -65,12 +63,10 @@ impl Owners {
     }
 }
 
-/// Who a window belongs to in the dock.
 #[derive(Debug, PartialEq)]
 enum Owner {
     /// The pinned apps it belongs to: an app pinned twice owns its windows twice.
     Pinned(Vec<usize>),
-    /// A running app that is not pinned, by its key.
     Unpinned(String),
 }
 
@@ -89,7 +85,6 @@ fn owner_of(pinned: &[&AppIdentity], window: &AppIdentity) -> Option<Owner> {
         .map(|key| Owner::Unpinned(key.to_lowercase()))
 }
 
-/// What a click on a dock app does.
 #[derive(Debug, PartialEq)]
 enum Click {
     Launch,
@@ -113,7 +108,6 @@ fn click(windows: &[isize], front: &[isize]) -> Click {
     }
 }
 
-/// Follows the settings file and the app windows for the rest of the app's life.
 pub struct AppsWatch {
     sender: Sender<Message>,
     shared: Arc<Mutex<DockState>>,
@@ -167,7 +161,6 @@ impl AppsWatch {
         self.lock().apps.clone()
     }
 
-    /// Reads the icons again at `size` pixels, if that is a new size.
     pub fn set_icon_size(&self, size: u32) {
         let _ = self.sender.send(Message::IconSize(size));
     }
@@ -245,7 +238,6 @@ fn launch(app: &str) {
     }
 }
 
-/// A pinned app that the shell found.
 struct Pinned {
     app: DockApp,
     identity: AppIdentity,
@@ -334,7 +326,6 @@ impl Watch {
         Ok(())
     }
 
-    /// The dock as it is now: the pinned apps, then the other running apps.
     fn compose(&mut self) -> (Vec<DockApp>, Owners) {
         let identities: Vec<&AppIdentity> =
             self.pinned.iter().map(|pinned| &pinned.identity).collect();

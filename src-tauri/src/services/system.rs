@@ -72,7 +72,6 @@ fn allowed(effects: bool, saver: EnergySaverStatus) -> bool {
     effects && saver != EnergySaverStatus::On
 }
 
-/// Reports changes to [`glass_allowed`] while it lives.
 pub struct GlassWatch {
     // UISettings only raises its events while this instance is alive.
     settings: UISettings,

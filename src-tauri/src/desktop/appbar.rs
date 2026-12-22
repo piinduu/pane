@@ -62,7 +62,6 @@ impl Placement {
         }
     }
 
-    /// The band along the edge of `monitor`.
     fn band(self, monitor: RECT) -> RECT {
         let mut band = monitor;
         self.fit(&mut band);
@@ -217,7 +216,6 @@ pub fn set_clip(hwnd: HWND, areas: &[RECT]) -> windows::core::Result<()> {
     clip_again(hwnd, Some(before), dock)
 }
 
-/// Reserves the bar's band on `monitor` and moves its window there.
 pub fn place(hwnd: HWND, monitor: RECT, placement: Placement) -> windows::core::Result<()> {
     apply_dock(hwnd, monitor, placement, true)
 }

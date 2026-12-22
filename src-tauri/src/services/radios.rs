@@ -53,12 +53,10 @@ pub struct Radios {
 enum Message {
     /// A radio came or went: its objects must be read again.
     Devices,
-    /// A radio was turned on or off.
     Power,
     Switch(RadioKind, bool),
 }
 
-/// Follows the radios for the rest of the app's life.
 pub struct RadiosWatch {
     current: Arc<Mutex<Radios>>,
     sender: Sender<Message>,

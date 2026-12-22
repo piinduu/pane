@@ -30,7 +30,6 @@ export function listPreviews(id: string): Promise<WindowPreview[]> {
 
 let shown = false
 
-/** Draws the live windows at `places`; new ones fade in, unless motion is reduced. */
 export function showPreviews(places: PreviewPlace[]): void {
   shown = true
   const fade = !window.matchMedia('(prefers-reduced-motion: reduce)').matches

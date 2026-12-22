@@ -36,7 +36,6 @@ thread_local! {
     static ON_REACHED: Cell<Option<fn(RECT)>> = const { Cell::new(None) };
     static ON_CLOSE: Cell<Option<fn()>> = const { Cell::new(None) };
     static REGISTERED: Cell<bool> = const { Cell::new(false) };
-    /// The strip whose dwell timer is running.
     static DWELLING: Cell<isize> = const { Cell::new(0) };
 }
 

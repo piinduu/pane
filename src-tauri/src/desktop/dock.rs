@@ -51,13 +51,11 @@ thread_local! {
     static LAID_OUT: Cell<Option<(f64, f64)>> = const { Cell::new(None) };
     /// What the page last showed past the dock. The rest of the window is clipped away.
     static SHOWN: RefCell<Vec<ShownArea>> = const { RefCell::new(Vec::new()) };
-    /// The monitor the dock was last placed on.
     static PLACED_ON: Cell<Option<RECT>> = const { Cell::new(None) };
     /// The monitor the user last called the dock to. The primary one until then.
     static PREFERRED: Cell<Option<RECT>> = const { Cell::new(None) };
     /// What `dock.size` in `config.toml` makes of the size the monitor gives the dock.
     static USER_SIZE: Cell<f64> = const { Cell::new(1.0) };
-    /// The size the page was last told to draw the dock at.
     static SCALE_SENT: Cell<Option<f64>> = const { Cell::new(None) };
     /// Whether the dock is put away because the user left the bottom of the screen to Windows.
     static SUSPENDED: Cell<bool> = const { Cell::new(false) };
@@ -65,7 +63,6 @@ thread_local! {
     static HELD: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Registers the dock as an app bar and shows it, still empty, at the bottom of the screen.
 pub fn setup(app: &AppHandle, events: appbar::Events) {
     let Some(window) = app.get_webview_window(LABEL) else {
         eprintln!("the dock window is missing");
@@ -279,7 +276,6 @@ pub fn icon_size(app: &AppHandle) -> u32 {
     )
 }
 
-/// Whether the dock is put away, with its band of the screen given back.
 pub fn is_suspended() -> bool {
     SUSPENDED.get()
 }
@@ -298,7 +294,6 @@ pub fn suspend(app: &AppHandle) {
     }
 }
 
-/// Brings the dock back after `suspend`, as an app bar again at the bottom of its monitor.
 pub fn resume(app: &AppHandle, events: appbar::Events) {
     SUSPENDED.set(false);
     let Some(window) = app.get_webview_window(LABEL) else {

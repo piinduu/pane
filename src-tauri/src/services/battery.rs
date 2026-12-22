@@ -19,7 +19,6 @@ pub struct Battery {
     pub plugged: bool,
 }
 
-/// Follows the battery while it lives.
 pub struct BatteryWatch {
     current: Arc<Mutex<Option<Battery>>>,
     _handlers: Handlers,

@@ -27,7 +27,6 @@ import { centredWithin, hidePreviews, PREVIEW_ROOM } from './previews'
 const NAME_SHADOW = 16
 /** Closest a name gets to the sides of the window, in CSS pixels. */
 const NAME_INSET = 4
-/** How long the mouse rests on a running app before the previews of its windows show. */
 const PREVIEW_DELAY_MS = 500
 /** Time to cross between an icon and its previews before they close. */
 const LEAVE_GRACE_MS = 300
@@ -66,7 +65,6 @@ function indexOf(key: string | null): number | null {
   const index = apps.value?.findIndex((app, i) => itemKey(app, i) === key) ?? -1
   return index === -1 ? null : index
 }
-/** The key of the Start button, which sits before the apps. */
 const START = 'start'
 const START_NAME = 'Start'
 const hovered = computed(() => indexOf(hoveredKey.value))

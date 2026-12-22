@@ -53,7 +53,6 @@ pub enum NetworkKind {
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
 pub enum Reach {
-    /// Only the local network.
     Local,
     /// The internet only after signing in, as on a hotel network.
     Limited,
@@ -71,7 +70,6 @@ pub struct Network {
     pub signal: Option<u8>,
 }
 
-/// Follows the connection for the rest of the app's life.
 pub struct NetworkWatch {
     current: Arc<Mutex<Option<Network>>>,
 }

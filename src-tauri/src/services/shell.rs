@@ -32,7 +32,6 @@ use windows::core::{Error, HSTRING, Interface, PCWSTR, Result};
 use super::com::{CoString, Com};
 use super::imaging;
 
-/// An app found by the shell, ready to give its name and icon or to be launched.
 pub struct App(IShellItem);
 
 impl App {

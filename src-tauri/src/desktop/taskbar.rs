@@ -46,7 +46,6 @@ thread_local! {
     static SHOW_HOOK: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
 }
 
-/// Hides the taskbars, after saving the user's setting in `dir`.
 pub fn hide(dir: &Path) {
     restore(dir);
     rehide(dir);
@@ -140,7 +139,6 @@ pub fn cancel() {
     CANCELLED.store(true, Ordering::SeqCst);
 }
 
-/// Puts back what Pane changed, as saved in `dir`.
 pub fn restore(dir: &Path) {
     show_taskbars(dir);
     restore_auto_hide(dir);

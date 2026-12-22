@@ -39,7 +39,6 @@ export function closeFlyout(): void {
   })
 }
 
-/** Grows the open `panel` by `by` CSS pixels below its size, for a list it unfolds. */
 export function growFlyout(panel: Panel, by: number): void {
   invoke('grow_flyout', { panel, by }).catch((error: unknown) => {
     console.error(`the ${panel} flyout could not grow:`, error)

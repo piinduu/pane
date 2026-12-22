@@ -80,7 +80,6 @@ impl Before {
     }
 }
 
-/// What the press did, read from what the hidden icons do after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pressed {
     Opened,

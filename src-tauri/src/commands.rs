@@ -80,7 +80,6 @@ pub fn set_dock_size(app: AppHandle, window: WebviewWindow, width: f64, height: 
     }
 }
 
-/// The windows of a dock app, for their previews.
 #[tauri::command]
 pub async fn app_previews(
     app: AppHandle,
@@ -207,7 +206,6 @@ pub fn close_flyout_and_hidden_icons(app: AppHandle) {
     hidden_icons::close_with_flyout(&app);
 }
 
-/// The panel the flyout shows.
 #[tauri::command]
 pub fn flyout_panel() -> Panel {
     flyout::panel()
@@ -245,7 +243,6 @@ pub async fn power_action(
     action.run()
 }
 
-/// Quits Pane from the Pane menu, through the same exit as any other way of closing it.
 #[tauri::command]
 pub fn quit_pane(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     require_pane_menu(&window)?;
@@ -297,7 +294,6 @@ pub fn set_muted(app: AppHandle, muted: bool) {
     }
 }
 
-/// Makes the output device with this id the default.
 #[tauri::command]
 pub fn set_audio_output(app: AppHandle, id: String) {
     if let Some(audio) = app.try_state::<AudioWatch>() {
