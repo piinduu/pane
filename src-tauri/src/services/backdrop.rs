@@ -16,7 +16,6 @@ const SIGMA: f64 = 3.0;
 
 pub type Rgb = [f32; 3];
 
-/// How Windows lays the wallpaper out on each monitor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Placement {
     Center,
@@ -42,7 +41,6 @@ pub struct Picture {
     pub height: u32,
 }
 
-/// What is painted on one monitor of the desktop.
 pub struct Layout<'a> {
     /// `None` when the desktop is a solid colour or the file could not be read.
     pub picture: Option<&'a Picture>,
@@ -107,7 +105,6 @@ pub fn render(layout: &Layout, bar: RECT, scale: f64) -> Backdrop {
     }
 }
 
-/// What the page draws behind a bar.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct BackdropImage {

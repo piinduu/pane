@@ -48,9 +48,7 @@ const HSHELL_RUDEAPPACTIVATED: u32 = HSHELL_WINDOWACTIVATED | HSHELL_HIGHBIT;
 /// What an app is known by, for a window or for a pinned app: the taskbar groups windows by it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct AppIdentity {
-    /// The AppUserModelID of the window or, without one, of its process.
     pub app_id: Option<String>,
-    /// Full path of the program that runs the app.
     pub program: Option<String>,
 }
 
@@ -125,7 +123,6 @@ pub fn foreground_and_owners() -> Vec<isize> {
     chain
 }
 
-/// Restores the window if it is minimized and puts it in front.
 pub fn bring_to_front(handle: isize) {
     let window = HWND(handle as *mut _);
     if !unsafe { IsWindow(Some(window)) }.as_bool() {
@@ -142,7 +139,6 @@ pub fn bring_to_front(handle: isize) {
     }
 }
 
-/// Whether `handle` is a window the taskbar would show, and not one of Pane's.
 pub fn is_app_window_handle(handle: isize) -> bool {
     let window = HWND(handle as *mut _);
     unsafe { IsWindow(Some(window)) }.as_bool()
@@ -194,7 +190,6 @@ fn describe(window: HWND, own_process: u32) -> Option<AppWindow> {
     })
 }
 
-/// Whether the taskbar would show the window, leaving out Pane's own.
 fn is_shown(window: HWND, own_process: u32) -> bool {
     if !unsafe { IsWindowVisible(window) }.as_bool() {
         return false;
@@ -250,7 +245,6 @@ fn window_app_id(window: HWND) -> Option<String> {
     string_property(&store, &PKEY_AppUserModel_ID)
 }
 
-/// The AppID of a packaged process and the path of its program.
 fn process_identity(process: u32) -> (Option<String>, Option<String>) {
     let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) })
     else {

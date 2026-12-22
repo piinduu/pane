@@ -38,7 +38,6 @@ pub struct Appearance {
     pub accent_on_light: String,
 }
 
-/// Follows the appearance while it lives.
 pub struct AppearanceWatch {
     current: Arc<Mutex<Option<Appearance>>>,
     // UISettings only raises its events while this instance is alive.

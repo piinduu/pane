@@ -280,7 +280,6 @@ fn decode(factory: &IWICImagingFactory, path: &str) -> Result<Picture> {
     }
 }
 
-/// The EXIF orientation of a JPEG, if it has one.
 fn orientation(frame: &IWICBitmapFrameDecode) -> Option<u16> {
     let reader = unsafe { frame.GetMetadataQueryReader() }.ok()?;
     let mut value = PROPVARIANT::default();

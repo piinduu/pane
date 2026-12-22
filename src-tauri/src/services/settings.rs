@@ -71,7 +71,6 @@ impl Default for Settings {
     }
 }
 
-/// Follows `config.toml` for as long as it lives, on a thread of its own.
 pub struct SettingsWatch {
     current: Arc<Mutex<Settings>>,
 }
@@ -147,7 +146,6 @@ fn read_settings(path: &Path) -> Result<Settings, config::Error> {
     read(path).map(|config| Settings::from(&config))
 }
 
-/// The file at `path`, or the defaults if there is none yet.
 fn read(path: &Path) -> Result<Config, config::Error> {
     match fs::read_to_string(path) {
         Ok(text) => config::parse(&text),

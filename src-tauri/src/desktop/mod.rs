@@ -340,7 +340,6 @@ unsafe extern "system" fn on_display_settled(_window: HWND, _msg: u32, timer: us
     sync_monitors();
 }
 
-// The mouse rested against the bottom edge of a monitor that has no dock.
 fn on_edge_reached(monitor: RECT) {
     if let Some(app) = APP.get() {
         dock::prefer(monitor);

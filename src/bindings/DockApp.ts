@@ -10,8 +10,4 @@ id: string, name: string,
  * PNG data URL, as many pixels square as the dock's icons take on screen. Null if the shell
  * has none for the app.
  */
-icon: string | null, pinned: boolean, 
-/**
- * Whether the app has at least one app window.
- */
-running: boolean, };
+icon: string | null, pinned: boolean, running: boolean, };

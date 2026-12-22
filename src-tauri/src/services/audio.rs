@@ -46,18 +46,15 @@ pub struct Volume {
     pub outputs: Vec<AudioOutput>,
 }
 
-/// An output device that is on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct AudioOutput {
-    /// Windows' id for the device, to choose it with.
     pub id: String,
     pub name: String,
     /// Whether it is the default output, the one whose volume this is.
     pub current: bool,
 }
 
-/// Follows the default output device for the rest of the app's life.
 pub struct AudioWatch {
     sender: Sender<Message>,
     current: Arc<Mutex<Option<Volume>>>,
@@ -109,9 +106,7 @@ enum Message {
     VolumeChanged,
     /// Windows picked another default output device, or none.
     DefaultChanged,
-    /// The device with this id got another name.
     Renamed(String),
-    /// An output device came, went, or was turned on or off.
     DevicesChanged,
     SetLevel(u8),
     SetMuted(bool),
@@ -130,7 +125,6 @@ struct Burst {
 }
 
 impl Burst {
-    /// Everything read again, as at the start.
     fn everything() -> Self {
         Self {
             device_changed: true,
@@ -359,7 +353,6 @@ fn active_outputs(enumerator: &IMMDeviceEnumerator) -> Result<Vec<AudioOutput>> 
     Ok(found)
 }
 
-/// The listed outputs with the one whose id is `current` marked.
 fn outputs(listed: &[AudioOutput], current: &str) -> Vec<AudioOutput> {
     listed
         .iter()

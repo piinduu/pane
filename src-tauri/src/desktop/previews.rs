@@ -174,7 +174,6 @@ fn raise(run: u64, opacity: u8) {
     });
 }
 
-/// Brings the window to the front, restoring it if it is minimized.
 pub fn focus(handle: WindowHandle) {
     if is_listed(handle) {
         app_windows::bring_to_front(handle);

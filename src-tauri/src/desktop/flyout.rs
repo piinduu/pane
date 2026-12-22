@@ -39,7 +39,6 @@ const MAX_GROWTH: f64 = 400.0;
 /// A press on a widget takes the focus from the flyout, and its click comes this soon after.
 const CLICK_AFTER_PRESS: Duration = Duration::from_millis(500);
 
-/// What the flyout shows: each widget of the menu bar has its own panel in the one window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -48,7 +47,6 @@ pub enum Panel {
     Network,
     Volume,
     ControlCenter,
-    /// The Pane menu, under the name at the left of the bar.
     Pane,
 }
 

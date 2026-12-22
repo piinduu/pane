@@ -46,7 +46,6 @@ pub struct NowPlaying {
     pub artwork: Option<Artwork>,
 }
 
-/// What the app lets others do.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -101,7 +100,6 @@ pub enum MediaAction {
     },
 }
 
-/// Follows the session that Windows picks as current, for the rest of the app's life.
 pub struct MediaWatch {
     sender: Sender<Message>,
     current: Arc<Mutex<Option<NowPlaying>>>,
@@ -455,7 +453,6 @@ impl Progress {
         })
     }
 
-    /// Moved on to `now`, having played until then if `playing`.
     fn carried(self, now: f64, playing: bool, rate: f64) -> Self {
         let elapsed = if playing {
             (now - self.at).max(0.0) * rate
