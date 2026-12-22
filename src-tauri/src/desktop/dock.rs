@@ -61,8 +61,7 @@ thread_local! {
     static SCALE_SENT: Cell<Option<f64>> = const { Cell::new(None) };
     /// Whether the dock is put away because the user left the bottom of the screen to Windows.
     static SUSPENDED: Cell<bool> = const { Cell::new(false) };
-    /// Whether the dock waits for the Windows taskbar to go, so that it is not placed above it and
-    /// moved down a moment later.
+    /// Whether the dock waits for the Windows taskbar to go, or it would be placed above it and drop.
     static HELD: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -109,14 +108,12 @@ pub fn resize(app: &AppHandle, width: f64, height: f64) {
     backdrop::refresh_dock(app);
 }
 
-/// Keeps the dock where it is, as the single pixel `setup` left it, until `release`.
 pub fn hold() {
     HELD.set(true);
 }
 
-/// Lets the dock take its place, if the page has already said how big it is.
 pub fn release(app: &AppHandle) {
-    if !HELD.replace(false) {
+    if !HELD.replace(false) || LAID_OUT.get().is_none() {
         return;
     }
     place(app);

@@ -107,7 +107,7 @@ pub fn run() {
             _ => {}
         })
         .setup(|app| {
-            // First: its icons take longer than the windows, and the dock waits for them.
+            // Before the windows: reading the icons takes longer than making them.
             watch_apps(app.handle());
             desktop::setup(app.handle());
             // After the windows exist: starting it before them made WebView2 run one more

@@ -8,6 +8,7 @@ use std::cell::Cell;
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, HWND, LPARAM};
 use windows::Win32::System::Registry::{
@@ -38,6 +39,9 @@ const SETTINGS_VALUE: PCWSTR = w!("Settings");
 const AUTO_HIDE_BYTE: usize = 8;
 const AUTO_HIDE_BIT: u8 = 0x01;
 
+/// Set when Pane gives the taskbar back or quits, so that a hide still under way does not undo it.
+static CANCELLED: AtomicBool = AtomicBool::new(false);
+
 thread_local! {
     static SHOW_HOOK: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
 }
@@ -53,6 +57,7 @@ pub fn hide(dir: &Path) {
 /// the taskbar comes back shown. Explorer may also not have been running when Pane started, and
 /// then nothing was hidden yet.
 pub fn rehide(dir: &Path) {
+    CANCELLED.store(false, Ordering::SeqCst);
     if let Some(pending) = begin(dir)
         && pending.apply()
     {
@@ -60,9 +65,8 @@ pub fn rehide(dir: &Path) {
     }
 }
 
-/// A taskbar that is to be hidden, but whose auto-hide has not been turned on yet. Turning it on
-/// makes Explorer lay everything out again and takes about 400 ms, so `apply` can run on another
-/// thread while the rest of the start goes on.
+/// A taskbar that is to be hidden. Turning on its auto-hide makes Explorer lay everything out again
+/// and takes about 400 ms, so `apply` can run on another thread.
 pub struct Pending {
     /// An `HWND`, as a number so that it can cross threads: it is only a handle to Explorer's window.
     taskbar: isize,
@@ -73,8 +77,6 @@ pub struct Pending {
     shown: Vec<isize>,
 }
 
-/// Saves the user's setting and finds the taskbar, without changing anything yet. `None` if there
-/// is nothing to hide.
 pub fn begin(dir: &Path) -> Option<Pending> {
     // Without the taskbar its state reads as 0, the same as "always shown", and saving that could
     // later undo a user's own auto-hide. It is missing while Explorer starts or restarts.
@@ -109,6 +111,9 @@ impl Pending {
     /// Turns auto-hide on, and tells whether the taskbar now hides itself. Hidden without auto-hide,
     /// the taskbar would still keep its strip of the screen empty. Safe to call from any thread.
     pub fn apply(&self) -> bool {
+        if CANCELLED.load(Ordering::SeqCst) {
+            return false;
+        }
         let taskbar = HWND(self.taskbar as *mut _);
         // Already set: by the user, or by Pane before a broadcast that was not a restart.
         if self.state & ABS_AUTOHIDE != 0 {
@@ -122,7 +127,17 @@ impl Pending {
 /// Hides the taskbar windows once `Pending::apply` has turned auto-hide on. Must run on the thread
 /// that handles messages, since it watches Explorer with a hook.
 pub fn finish(dir: &Path, pending: &Pending) {
+    // Explorer restarted while auto-hide was being turned on: this is a taskbar that is gone.
+    if taskbar().map(|taskbar| taskbar.0 as isize) != Some(pending.taskbar) {
+        rehide(dir);
+        return;
+    }
     hide_taskbars(dir, pending.process, &pending.shown);
+}
+
+/// Stops a hide that has not turned auto-hide on yet. Called before `restore`.
+pub fn cancel() {
+    CANCELLED.store(true, Ordering::SeqCst);
 }
 
 /// Puts back what Pane changed, as saved in `dir`.
