@@ -27,13 +27,12 @@ transparency effects off or battery saver on, Pane falls back to a solid backgro
 
 ## Status
 
-Early development, version 0.1. It is used daily on Windows 11 (build 26300), with one and two
-monitors at 100% scale. Other scales, laptops with a battery and Wi-Fi have only been tested with
-unit tests. Memory is dominated by WebView2: about 270 MB in total with two monitors, which
-is on the list to reduce.
+It is used daily on Windows 11 (build 26300), with one and two monitors at 100% scale, and has been
+tried at 125%. Laptops with a battery and Wi-Fi have only been tested with unit tests. Memory is
+dominated by WebView2: about 220 MB in total with one monitor and 270 MB with two.
 
-There are no published releases yet. To get an installer, build it (see below). It is not code
-signed, so SmartScreen will warn when you run it.
+Installers are on the [releases page](https://github.com/piinduu/pane/releases), or you can build
+one (see below). They are not code signed, so SmartScreen will warn when you run one.
 
 ## Settings
 
