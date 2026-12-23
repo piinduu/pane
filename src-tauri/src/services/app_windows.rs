@@ -21,17 +21,19 @@ use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyS
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DispatchMessageW,
     EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE,
-    GetAncestor, GetForegroundWindow, GetMessageW, GetWindow, GetWindowLongPtrW, HSHELL_HIGHBIT,
-    HSHELL_WINDOWACTIVATED, HSHELL_WINDOWCREATED, HSHELL_WINDOWDESTROYED, HSHELL_WINDOWREPLACED,
-    IsIconic, IsWindow, IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, PostMessageW,
-    RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW, SC_CLOSE, SW_MINIMIZE,
-    SW_RESTORE, SetForegroundWindow, SetTimer, ShowWindowAsync, TranslateMessage,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_SYSCOMMAND, WM_TIMER, WNDCLASSW,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    GetAncestor, GetForegroundWindow, GetLastActivePopup, GetMessageW, GetShellWindow, GetWindow,
+    GetWindowLongPtrW, HSHELL_HIGHBIT, HSHELL_WINDOWACTIVATED, HSHELL_WINDOWCREATED,
+    HSHELL_WINDOWDESTROYED, HSHELL_WINDOWREPLACED, IsIconic, IsWindow, IsWindowVisible, KillTimer,
+    MSG, OBJID_WINDOW, PostMessageW, RegisterClassW, RegisterShellHookWindow,
+    RegisterWindowMessageW, SC_CLOSE, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, SetTimer,
+    ShowWindowAsync, TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    WM_SYSCOMMAND, WM_TIMER, WNDCLASSW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_POPUP,
 };
 use windows::core::{BOOL, Error, PWSTR, Result, w};
 
 use super::com::{Com, string_property};
+use super::keys;
 use super::window::{class_name, is_cloaked, process_of};
 
 /// The AppUserModelID that the taskbar gives File Explorer, whose folder windows carry none.
@@ -81,11 +83,29 @@ pub struct AppWindow {
 
 /// The app window nearest the top that is not minimized: the one Windows would give the focus to
 /// if the window in front went away.
-pub fn topmost() -> Option<HWND> {
+fn topmost() -> Option<HWND> {
     let own = unsafe { GetCurrentProcessId() };
     top_level_windows()
         .into_iter()
         .find(|&window| is_shown(window, own) && !unsafe { IsIconic(window) }.as_bool())
+}
+
+/// Moves the focus from `taskbar`, a hidden one, to the app window on top, or to the desktop when
+/// there is none. Keys would go nowhere the user can see.
+pub fn take_focus_from(taskbar: HWND) {
+    let target = match topmost() {
+        // The dialog it is waiting on, if any: the window itself takes no keys until that closes.
+        Some(window) => unsafe { GetLastActivePopup(window) },
+        None => unsafe { GetShellWindow() },
+    };
+    // Whatever took the focus since, such as Start, keeps it.
+    if target.is_invalid() || unsafe { GetForegroundWindow() } != taskbar {
+        return;
+    }
+    keys::claim_last_input();
+    if !unsafe { SetForegroundWindow(target) }.as_bool() {
+        eprintln!("the focus could not be taken from the hidden taskbar");
+    }
 }
 
 /// Every app window, topmost first: the first window of an app is the one it used last.
