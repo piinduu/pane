@@ -3,9 +3,10 @@
 A macOS-style desktop shell for Windows 11: a menu bar at the top and a dock at the bottom,
 built with Tauri 2, Rust and Vue 3.
 
-The goal is to look good while staying light enough for low-end hardware. The glass is not
-rendered live: Rust blurs the wallpaper once per change and the web view only shows a still
-image, so there are no animation loops and CPU use at idle is close to zero. If Windows has
+The goal is to look good while staying light enough for low-end hardware. The menu
+bar is clear, and Rust picks the colour of its text from the wallpaper behind it. The glass of the
+dock is not rendered live: Rust blurs the wallpaper once per change and the web view only shows a
+still image, so there are no animation loops and CPU use at idle is close to zero. If Windows has
 transparency effects off or battery saver on, Pane falls back to a solid background.
 
 ## What it does

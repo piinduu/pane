@@ -78,7 +78,7 @@ const root = useTemplateRef('root')
 }
 
 .now-playing__artist {
-  opacity: 0.65;
+  opacity: var(--bar-secondary-opacity);
 }
 
 .now-playing__toggle {

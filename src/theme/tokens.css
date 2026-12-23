@@ -11,10 +11,8 @@
   --glass-solid: rgb(243 243 243);
   --glass-saturation: 1.6;
 
-  /* Glass over the wallpaper picks these by how light the wallpaper is, in either theme. */
-  --glass-light-tint: rgb(255 255 255 / 0.3);
+  /* Text over the wallpaper, by how light the wallpaper is, in either theme. */
   --glass-light-text: rgb(0 0 0 / 0.88);
-  --glass-dark-tint: rgb(0 0 0 / 0.22);
   --glass-dark-text: rgb(255 255 255 / 0.92);
 
   /* The flyout's glass is its cover, which is busier than a wallpaper, so it is tinted more. */
@@ -56,10 +54,23 @@
   --disabled-opacity: 0.5;
 
   --menubar-height: 32px;
+  /* What keeps the text of the clear bar readable: a shade that fades downwards and, where the
+     wallpaper is close to the colour of the text, a shadow around it. White washes a strong colour
+     out, so the light shade stays faint. */
+  --bar-light-shade: linear-gradient(rgb(255 255 255 / 0.18), transparent);
+  --bar-dark-shade: linear-gradient(rgb(0 0 0 / 0.22), transparent);
+  --bar-dark-shade-weak: linear-gradient(rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.3));
+  --bar-light-shadow: drop-shadow(0 0 1px rgb(255 255 255 / 0.5))
+    drop-shadow(0 0 4px rgb(255 255 255 / 0.5));
+  --bar-dark-shadow: drop-shadow(0 0 1px rgb(0 0 0 / 0.5)) drop-shadow(0 0 4px rgb(0 0 0 / 0.5));
+  /* The ends of the bar that hold text, as LEFT and RIGHT in src-tauri/src/services/ink.rs. */
+  --bar-ink-left: 60px;
+  --bar-ink-right: 580px;
+  --bar-secondary-opacity: 0.88;
   --bar-button-radius: 6px;
   --bar-button-hover: color-mix(in srgb, currentColor 12%, transparent);
   --bar-button-active: color-mix(in srgb, currentColor 20%, transparent);
-  /* Readable over light and dark glass alike, which do not follow the Windows theme. */
+  /* Readable over light and dark wallpapers alike. */
   --battery-low: rgb(235 64 52);
   /* How big the dock is drawn, as a share of its full size. Rust sets it on the page from the
      height of the monitor the dock is on (`size_for` in `src-tauri/src/desktop/dock.rs`). */

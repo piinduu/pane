@@ -34,7 +34,8 @@ use super::backdrop::{Image, Picture, Placement, Rgb};
 use super::com::CoString;
 use super::imaging;
 
-/// Longest side of the copy that is sampled. The backdrop is blurred far beyond this detail.
+/// Longest side of the copy that is sampled. Glass is blurred far beyond this detail, and the menu
+/// bar only needs to know how busy the wallpaper is under its text.
 const THUMBNAIL_SIDE: u32 = 1024;
 
 /// Where Windows keeps the wallpaper, its fit and the desktop colour. The Settings app changes
@@ -57,6 +58,8 @@ pub struct Monitor {
     pub rect: RECT,
     /// Shared between monitors that show the same file, which is decoded once.
     pub picture: Option<Arc<Picture>>,
+    /// The monitor shows a picture that could not be read, so what is on screen is unknown.
+    pub unread: bool,
 }
 
 impl Desktop {
@@ -105,16 +108,15 @@ pub fn read() -> Result<Desktop> {
         }
         // One monitor that cannot be read must not leave the others without glass.
         let path = match unsafe { wallpaper.GetWallpaper(id.as_pcwstr()) } {
-            Ok(path) => CoString(path).text(),
+            Ok(path) => Some(CoString(path).text()),
             Err(error) => {
                 eprintln!("the wallpaper of a monitor could not be read: {error}");
-                String::new()
+                None
             }
         };
         // An empty path is a solid colour desktop.
-        let picture = if path.is_empty() {
-            None
-        } else {
+        let solid = path.as_deref() == Some("");
+        let picture = path.filter(|path| !path.is_empty()).and_then(|path| {
             decoded
                 .entry(path)
                 .or_insert_with_key(|path| match decode(&factory, path) {
@@ -125,8 +127,12 @@ pub fn read() -> Result<Desktop> {
                     }
                 })
                 .clone()
-        };
-        monitors.push(Monitor { rect, picture });
+        });
+        monitors.push(Monitor {
+            rect,
+            unread: picture.is_none() && !solid,
+            picture,
+        });
     }
 
     Ok(Desktop {
@@ -370,6 +376,7 @@ mod tests {
                 bottom: 1080,
             },
             picture: None,
+            unread: false,
         };
         let desktop = Desktop {
             placement: Placement::Fill,
@@ -412,6 +419,7 @@ mod tests {
                 bottom: 1080,
             },
             picture: None,
+            unread: false,
         };
         let desktop = Desktop {
             placement: Placement::Span,

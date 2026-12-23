@@ -9,6 +9,7 @@ use crate::services::apps::{AppsWatch, DockApp};
 use crate::services::audio::{AudioWatch, Volume};
 use crate::services::backdrop::BackdropImage;
 use crate::services::battery::{Battery, BatteryWatch};
+use crate::services::ink::BarInk;
 use crate::services::media::{MediaAction, MediaWatch, NowPlaying};
 use crate::services::network::{Network, NetworkWatch};
 use crate::services::pages::SystemPage;
@@ -20,7 +21,13 @@ use crate::services::system;
 /// The blurred wallpaper behind the calling window, once it has been painted.
 #[tauri::command]
 pub fn backdrop(window: WebviewWindow, backdrops: State<'_, Backdrops>) -> Option<BackdropImage> {
-    backdrops.get(window.label())
+    backdrops.glass(window.label())
+}
+
+/// The text colours of the calling menu bar, once the wallpaper behind it has been read.
+#[tauri::command]
+pub fn bar_ink(window: WebviewWindow, backdrops: State<'_, Backdrops>) -> Option<BarInk> {
+    backdrops.ink(window.label())
 }
 
 /// The apps in the dock, or `None` until they have been read.
