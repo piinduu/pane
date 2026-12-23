@@ -76,7 +76,7 @@ impl RadiosWatch {
             .name("radios".into())
             .spawn(move || {
                 if let Err(error) = watch.run(&messages, &receiver) {
-                    eprintln!("the radios cannot be followed: {error}");
+                    log_error!("the radios cannot be followed: {error}");
                 }
             })?;
         Ok(Self { current, sender })
@@ -104,7 +104,7 @@ impl Watch {
         match finish(Radio::RequestAccessAsync()?, TIMEOUT)? {
             RadioAccessStatus::Allowed => {}
             status => {
-                eprintln!("Windows does not let Pane switch the radios: {status:?}");
+                log_error!("Windows does not let Pane switch the radios: {status:?}");
                 return Ok(());
             }
         }
@@ -115,7 +115,7 @@ impl Watch {
             match message {
                 Message::Devices => match FollowedRadios::new(sender) {
                     Ok(radios) => followed = radios,
-                    Err(error) => eprintln!("the radios could not be read again: {error}"),
+                    Err(error) => log_error!("the radios could not be read again: {error}"),
                 },
                 Message::Power => {}
                 Message::Switch(kind, on) => followed.switch(kind, on),
@@ -133,7 +133,7 @@ impl Watch {
                 .and_then(|devices| Ok((devices, FollowedRadios::new(sender)?)));
             match followed {
                 Err(error) if attempt < ATTEMPTS => {
-                    eprintln!("the radios could not be read, trying again: {error}");
+                    log_error!("the radios could not be read, trying again: {error}");
                     attempt += 1;
                     thread::sleep(Duration::from_secs(1));
                 }
@@ -180,7 +180,7 @@ impl FollowedRadios {
                 .filter_map(|(radio, _)| match (radio.Kind(), radio.State()) {
                     (Ok(kind), Ok(state)) => Some((kind, state)),
                     (Err(error), _) | (_, Err(error)) => {
-                        eprintln!("a radio could not be read: {error}");
+                        log_error!("a radio could not be read: {error}");
                         None
                     }
                 }),
@@ -194,7 +194,7 @@ impl FollowedRadios {
             .map(|(radio, _)| radio)
             .find(|radio| radio.Kind().ok().and_then(kind_of) == Some(kind));
         let Some(radio) = radio else {
-            eprintln!("there is no {kind:?} radio to switch");
+            log_error!("there is no {kind:?} radio to switch");
             return;
         };
         let state = if on {
@@ -207,8 +207,8 @@ impl FollowedRadios {
             .and_then(|operation| finish(operation, TIMEOUT))
         {
             Ok(RadioAccessStatus::Allowed) => {}
-            Ok(status) => eprintln!("the {kind:?} radio was not switched: {status:?}"),
-            Err(error) => eprintln!("the {kind:?} radio could not be switched: {error}"),
+            Ok(status) => log_error!("the {kind:?} radio was not switched: {status:?}"),
+            Err(error) => log_error!("the {kind:?} radio could not be switched: {error}"),
         }
     }
 }

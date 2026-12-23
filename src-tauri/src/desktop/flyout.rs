@@ -109,7 +109,7 @@ pub fn toggle(
     right: f64,
 ) -> tauri::Result<()> {
     if let Err(error) = hidden_icons::close() {
-        eprintln!("the hidden icons could not be closed: {error}");
+        log_error!("the hidden icons could not be closed: {error}");
     }
     pages::close_focused_system_page();
     let mut opened_from = opened_from();
@@ -244,7 +244,7 @@ pub fn close(app: &AppHandle) {
         return;
     }
     if let Err(error) = super::set_visible(&flyout, false) {
-        eprintln!("the flyout could not be closed: {error}");
+        log_error!("the flyout could not be closed: {error}");
     }
     destroy_later(app);
 }
@@ -280,7 +280,7 @@ fn shown_panel() -> MutexGuard<'static, Panel> {
 fn show_panel(app: &AppHandle, panel: Panel) {
     *shown_panel() = panel;
     if let Err(error) = app.emit_to(LABEL, PANEL_EVENT, panel) {
-        eprintln!("the flyout panel could not be sent: {error}");
+        log_error!("the flyout panel could not be sent: {error}");
     }
 }
 
@@ -322,12 +322,12 @@ fn destroy_later(app: &AppHandle) {
             *opened_from = None;
             // destroy() skips CloseRequested, which would quit the whole app.
             if let Err(error) = flyout.destroy() {
-                eprintln!("the flyout could not be destroyed: {error}");
+                log_error!("the flyout could not be destroyed: {error}");
             }
             super::backdrop::forget(&app, &[LABEL.to_owned()]);
         });
     if let Err(error) = spawned {
-        eprintln!("the flyout cannot be destroyed later: {error}");
+        log_error!("the flyout cannot be destroyed later: {error}");
     }
 }
 

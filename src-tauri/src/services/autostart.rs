@@ -33,7 +33,7 @@ pub fn apply(enabled: bool) {
         thread::Builder::new()
             .name("autostart".into())
             .spawn(move || run(&receiver, set_task))
-            .inspect_err(|error| eprintln!("autostart could not be changed: {error}"))
+            .inspect_err(|error| log_error!("autostart could not be changed: {error}"))
             .ok()
             .map(|_| sender)
     });
@@ -61,7 +61,7 @@ fn apply_with(applied: &mut Option<bool>, enabled: bool, set: impl FnOnce(bool) 
     }
     match set(enabled) {
         Ok(()) => *applied = Some(enabled),
-        Err(error) => eprintln!("autostart could not be changed: {error}"),
+        Err(error) => log_error!("autostart could not be changed: {error}"),
     }
 }
 

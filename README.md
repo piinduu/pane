@@ -62,6 +62,13 @@ app = "Microsoft.Windows.Explorer"
 
 A file that does not parse is ignored until it does, and Pane keeps what it had.
 
+## Log
+
+An installed Pane writes its errors, and when it starts and exits, to
+`%LOCALAPPDATA%\com.piinduu.pane\pane.log`. The file starts over at 512 KB and the one before it
+stays as `pane.old.log`. It never leaves the computer, but it can contain names of apps and paths of
+files, so read it before attaching it to an issue.
+
 ## Requirements
 
 - Windows 11

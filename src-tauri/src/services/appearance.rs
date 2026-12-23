@@ -62,7 +62,7 @@ impl AppearanceWatch {
                         on_change(appearance);
                     }
                     Ok(_) => {}
-                    Err(error) => eprintln!("the appearance could not be read: {error}"),
+                    Err(error) => log_error!("the appearance could not be read: {error}"),
                 }
                 Ok(())
             }
@@ -135,7 +135,7 @@ pub fn set_dark(dark: bool) {
                 )
             };
             if let Err(error) = written.ok() {
-                eprintln!("the dark mode could not be saved: {error}");
+                log_error!("the dark mode could not be saved: {error}");
                 return;
             }
         }
@@ -152,7 +152,7 @@ pub fn set_dark(dark: bool) {
         };
     });
     if let Err(error) = spawned {
-        eprintln!("the dark mode cannot be switched: {error}");
+        log_error!("the dark mode cannot be switched: {error}");
     }
 }
 

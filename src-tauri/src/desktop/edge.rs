@@ -89,7 +89,7 @@ fn strip_of(monitor: RECT) -> RECT {
 
 fn create(monitor: RECT) -> Option<HWND> {
     let instance = unsafe { GetModuleHandleW(None) }
-        .inspect_err(|error| eprintln!("a monitor edge cannot be watched: {error}"))
+        .inspect_err(|error| log_error!("a monitor edge cannot be watched: {error}"))
         .ok()?;
     if !REGISTERED.get() {
         let class = WNDCLASSW {
@@ -99,7 +99,7 @@ fn create(monitor: RECT) -> Option<HWND> {
             ..Default::default()
         };
         if unsafe { RegisterClassW(&class) } == 0 {
-            eprintln!("a monitor edge cannot be watched: its window class was refused");
+            log_error!("a monitor edge cannot be watched: its window class was refused");
             return None;
         }
         REGISTERED.set(true);
@@ -121,13 +121,13 @@ fn create(monitor: RECT) -> Option<HWND> {
             None,
         )
     }
-    .inspect_err(|error| eprintln!("a monitor edge cannot be watched: {error}"))
+    .inspect_err(|error| log_error!("a monitor edge cannot be watched: {error}"))
     .ok()?;
     // A layered window with no opacity at all lets the mouse through; this one is invisible
     // but still takes it.
     let shown = unsafe { SetLayeredWindowAttributes(window, COLORREF(0), 1, LWA_ALPHA) };
     if let Err(error) = shown {
-        eprintln!("a monitor edge cannot be made invisible: {error}");
+        log_error!("a monitor edge cannot be made invisible: {error}");
         let _ = unsafe { DestroyWindow(window) };
         return None;
     }

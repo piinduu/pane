@@ -140,7 +140,7 @@ impl AppsWatch {
         let _ = sender.send(Message::Reload);
         thread::Builder::new().name("apps".into()).spawn(move || {
             if let Err(error) = watch.run() {
-                eprintln!("the pinned apps cannot be read: {error}");
+                log_error!("the pinned apps cannot be read: {error}");
             }
         })?;
 
@@ -151,7 +151,7 @@ impl AppsWatch {
             on_windows();
         });
         if let Err(error) = watched {
-            eprintln!("the app windows watch could not start: {error}");
+            log_error!("the app windows watch could not start: {error}");
         }
         Ok(Self { sender, shared })
     }
@@ -223,7 +223,7 @@ fn windows_of(owners: &Owners, app: &str) -> Vec<isize> {
 
 fn spawn_for_click(name: &str, id: &str, work: impl FnOnce() + Send + 'static) {
     if let Err(error) = shell::spawn(name, work) {
-        eprintln!("the click on {id} was lost: {error}");
+        log_error!("the click on {id} was lost: {error}");
     }
 }
 
@@ -234,7 +234,7 @@ fn launch(app: &str) {
     // Only here: any process may take the front until the next input.
     let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     if let Err(error) = App::find(app).and_then(|app| app.launch()) {
-        eprintln!("{app} could not be launched: {error}");
+        log_error!("{app} could not be launched: {error}");
     }
 }
 
@@ -291,7 +291,7 @@ impl Watch {
                 let loaded = match config::load(&self.path) {
                     Ok(loaded) => Some(loaded),
                     Err(error) => {
-                        eprintln!("{} could not be read: {error}", self.path.display());
+                        log_error!("{} could not be read: {error}", self.path.display());
                         // A mistake while editing keeps the dock as it was, but on the first read
                         // the dock must still show up.
                         config.is_none().then(Config::default)
@@ -394,7 +394,7 @@ impl Watch {
             let _ = sender.send(Message::Reload);
         });
         if let Err(error) = watched {
-            eprintln!("the settings file cannot be watched: {error}");
+            log_error!("the settings file cannot be watched: {error}");
         }
     }
 }
@@ -447,7 +447,7 @@ fn find_unpinned(window: &AppIdentity, icon_size: u32) -> Option<DockApp> {
     }
     let program = window.program.as_ref()?;
     let app = App::find(program)
-        .inspect_err(|error| eprintln!("{program} is not an app: {error}"))
+        .inspect_err(|error| log_error!("{program} is not an app: {error}"))
         .ok()?;
     let name = app
         .description()
@@ -463,7 +463,7 @@ fn resolve(pinned: &[PinnedApp], dir: &Path, icon_size: u32) -> Vec<Pinned> {
         .iter()
         .filter_map(|pinned| {
             let app = App::find(&pinned.app)
-                .inspect_err(|error| eprintln!("{} is not an app: {error}", pinned.app))
+                .inspect_err(|error| log_error!("{} is not an app: {error}", pinned.app))
                 .ok()?;
             let name = pinned
                 .name
@@ -473,12 +473,12 @@ fn resolve(pinned: &[PinnedApp], dir: &Path, icon_size: u32) -> Vec<Pinned> {
             let chosen = pinned.icon.as_ref().and_then(|icon| {
                 let path = icon_path(icon, dir);
                 shell::picture(&path, icon_size)
-                    .inspect_err(|error| eprintln!("{} is not an icon: {error}", path.display()))
+                    .inspect_err(|error| log_error!("{} is not an icon: {error}", path.display()))
                     .ok()
             });
             let icon = chosen.or_else(|| {
                 app.icon(icon_size)
-                    .inspect_err(|error| eprintln!("{name} has no icon: {error}"))
+                    .inspect_err(|error| log_error!("{name} has no icon: {error}"))
                     .ok()
             });
             Some(Pinned {

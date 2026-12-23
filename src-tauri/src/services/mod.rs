@@ -1,3 +1,6 @@
+#[macro_use]
+pub mod log;
+
 pub mod app_windows;
 pub mod appearance;
 pub mod apps;

@@ -84,7 +84,7 @@ pub fn begin(dir: &Path) -> Option<Pending> {
     // Without the taskbar its state reads as 0, the same as "always shown", and saving that could
     // later undo a user's own auto-hide. It is missing while Explorer starts or restarts.
     let Some(taskbar) = taskbar() else {
-        eprintln!("the taskbar is not there yet, so it stays as it is");
+        log_error!("the taskbar is not there yet, so it stays as it is");
         return None;
     };
     let state = state(taskbar);
@@ -95,7 +95,7 @@ pub fn begin(dir: &Path) -> Option<Pending> {
         && let Err(error) = save(&dir.join(SETTING_FILE_NAME), state)
     {
         // Changing it without a copy could leave it changed for good after a crash.
-        eprintln!("the taskbar setting could not be saved, so it stays as it is: {error}");
+        log_error!("the taskbar setting could not be saved, so it stays as it is: {error}");
         return None;
     }
     Some(Pending {
@@ -157,11 +157,13 @@ fn restore_auto_hide(dir: &Path) {
     // then, the stored one is Pane's. Putting back only the running taskbar would leave it hidden
     // from the next sign-in on.
     let stored = store_auto_hide(original & ABS_AUTOHIDE != 0)
-        .inspect_err(|error| eprintln!("the stored taskbar setting could not be put back: {error}"))
+        .inspect_err(|error| {
+            log_error!("the stored taskbar setting could not be put back: {error}")
+        })
         .is_ok();
     // In both cases the file stays for the next try: it is the only copy of the user's setting.
     let Some(taskbar) = taskbar() else {
-        eprintln!("the taskbar is not there, so its setting is put back later");
+        log_error!("the taskbar is not there, so its setting is put back later");
         return;
     };
     if state(taskbar) != original {
@@ -171,7 +173,7 @@ fn restore_auto_hide(dir: &Path) {
         return;
     }
     if let Err(error) = fs::remove_file(&path) {
-        eprintln!("the saved taskbar setting could not be removed: {error}");
+        log_error!("the saved taskbar setting could not be removed: {error}");
     }
 }
 
@@ -193,7 +195,7 @@ fn hide_taskbars(dir: &Path, explorer_process: u32, shown_before: &[isize]) {
     }
     if let Err(error) = create_marker(&marker) {
         // Only the marker tells the next start to show them again after a crash.
-        eprintln!("the taskbars could not be marked as hidden, so they stay shown: {error}");
+        log_error!("the taskbars could not be marked as hidden, so they stay shown: {error}");
         unwatch();
         return;
     }
@@ -222,7 +224,7 @@ fn show_taskbars(dir: &Path) {
         }
     }
     if let Err(error) = fs::remove_file(&marker) {
-        eprintln!("the hidden taskbars marker could not be removed: {error}");
+        log_error!("the hidden taskbars marker could not be removed: {error}");
     }
 }
 
@@ -243,7 +245,7 @@ fn watch(explorer_process: u32) {
             )
         };
         if hook.is_invalid() {
-            eprintln!("event {event:#x} of the hidden taskbars cannot be watched");
+            log_error!("event {event:#x} of the hidden taskbars cannot be watched");
             return None;
         }
         Some(hook)

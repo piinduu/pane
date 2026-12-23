@@ -49,7 +49,7 @@ pub fn watch(on_change: fn()) {
     ON_CHANGE.set(Some(on_change));
     match hook(EVENT_SYSTEM_FOREGROUND, 0) {
         Some(foreground) => FOREGROUND_HOOK.set(Some(foreground)),
-        None => eprintln!("foreground changes cannot be watched"),
+        None => log_error!("foreground changes cannot be watched"),
     }
 }
 

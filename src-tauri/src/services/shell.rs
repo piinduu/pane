@@ -109,7 +109,7 @@ pub fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<()>
         .name(name.into())
         .spawn(move || match Com::init_single_threaded() {
             Ok(_com) => work(),
-            Err(error) => eprintln!("the shell cannot be used: {error}"),
+            Err(error) => log_error!("the shell cannot be used: {error}"),
         })
         .map(drop)
 }

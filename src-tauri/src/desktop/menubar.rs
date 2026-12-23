@@ -15,7 +15,7 @@ pub fn sync(app: &AppHandle, events: appbar::Events) -> Vec<String> {
     let monitors = match app.available_monitors() {
         Ok(monitors) => monitors,
         Err(error) => {
-            eprintln!("monitors could not be listed: {error}");
+            log_error!("monitors could not be listed: {error}");
             return destroyed;
         }
     };
@@ -32,7 +32,7 @@ pub fn sync(app: &AppHandle, events: appbar::Events) -> Vec<String> {
         }
         match window.destroy() {
             Ok(()) => destroyed.push(label),
-            Err(error) => eprintln!("{label} could not be destroyed: {error}"),
+            Err(error) => log_error!("{label} could not be destroyed: {error}"),
         }
     }
 
@@ -42,7 +42,7 @@ pub fn sync(app: &AppHandle, events: appbar::Events) -> Vec<String> {
             None => create(app, &label, monitor, events),
         };
         if let Err(error) = result {
-            eprintln!("{label} could not be set up: {error}");
+            log_error!("{label} could not be set up: {error}");
         }
     }
     destroyed
@@ -93,7 +93,7 @@ fn create(
 
     let result = window.hwnd().and_then(|hwnd| {
         if !appbar::register(hwnd, events) {
-            eprintln!("{label} could not be registered as an AppBar");
+            log_error!("{label} could not be registered as an AppBar");
         }
         place(hwnd, label, monitor);
         window.show()
@@ -112,7 +112,7 @@ fn place(hwnd: HWND, label: &str, monitor: &Monitor) {
         width: None,
     };
     if let Err(error) = appbar::place(hwnd, monitor::rect_of(monitor), placement) {
-        eprintln!("{label} could not be placed: {error}");
+        log_error!("{label} could not be placed: {error}");
     }
 }
 

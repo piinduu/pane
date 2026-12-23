@@ -42,7 +42,7 @@ impl BatteryWatch {
                         }
                     }
                     // The last battery stays until a read works.
-                    Err(error) => eprintln!("the battery could not be read: {error}"),
+                    Err(error) => log_error!("the battery could not be read: {error}"),
                 }
                 Ok(())
             }

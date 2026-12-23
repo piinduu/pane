@@ -174,7 +174,7 @@ fn repaint(app: &AppHandle, surfaces: Vec<Surface>) {
                 Err(error) => {
                     // An image painted for the old size or position would no longer line up
                     // with the desktop, so the surfaces go solid until the next paint works.
-                    eprintln!("the wallpaper could not be read: {error}");
+                    log_error!("the wallpaper could not be read: {error}");
                     surfaces
                         .iter()
                         .map(|surface| Painted {
@@ -189,7 +189,7 @@ fn repaint(app: &AppHandle, surfaces: Vec<Surface>) {
             publish(&app, generation, painted);
         });
     if let Err(error) = spawned {
-        eprintln!("the backdrop thread could not start: {error}");
+        log_error!("the backdrop thread could not start: {error}");
     }
 }
 
@@ -261,7 +261,7 @@ fn render(surfaces: &[Surface], desktop: &Desktop) -> Vec<Painted> {
         .map(|surface| {
             let monitor = desktop.monitor(surface.monitor);
             if monitor.is_none() {
-                eprintln!("{} has no wallpaper monitor", surface.label);
+                log_error!("{} has no wallpaper monitor", surface.label);
             }
             let layout = Layout {
                 picture: monitor.and_then(|m| m.picture.as_deref()),
@@ -312,7 +312,7 @@ fn publish(app: &AppHandle, generation: u64, painted: Vec<Painted>) {
             continue;
         }
         if let Err(error) = app.emit_to(label.as_str(), look.event(), &paint) {
-            eprintln!("{label} could not get its backdrop: {error}");
+            log_error!("{label} could not get its backdrop: {error}");
         }
         match paint {
             Some(paint) => {

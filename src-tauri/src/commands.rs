@@ -164,7 +164,7 @@ pub fn settings(app: AppHandle) -> PageSettings {
 #[tauri::command]
 pub fn glass_allowed() -> bool {
     system::glass_allowed().unwrap_or_else(|error| {
-        eprintln!("the glass settings could not be read: {error}");
+        log_error!("the glass settings could not be read: {error}");
         true
     })
 }

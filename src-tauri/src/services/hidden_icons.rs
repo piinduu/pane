@@ -141,11 +141,11 @@ pub fn close_in_background() {
         .name("hidden-icons-close".into())
         .spawn(|| {
             if let Err(error) = close() {
-                eprintln!("the hidden icons could not be closed: {error}");
+                log_error!("the hidden icons could not be closed: {error}");
             }
         });
     if let Err(error) = spawned {
-        eprintln!("the hidden icons cannot be closed: {error}");
+        log_error!("the hidden icons cannot be closed: {error}");
     }
 }
 

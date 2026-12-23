@@ -412,22 +412,22 @@ fn on_shell_restarted(hwnd: HWND) {
     // failure here a real one.
     unsafe { SHAppBarMessage(ABM_REMOVE, &mut data(hwnd)) };
     if !announce(hwnd) {
-        eprintln!("app bar could not be registered again after the shell restarted");
+        log_error!("app bar could not be registered again after the shell restarted");
         return;
     }
     set_dock(hwnd, None);
     if let Err(error) = set_region(hwnd, None) {
-        eprintln!("app bar could not drop its region: {error}");
+        log_error!("app bar could not drop its region: {error}");
     }
     if let Some(dock) = bar.dock {
         dock_on_current_monitor(hwnd, dock.placement);
         if let Err(error) = set_reach(hwnd, dock.reach) {
-            eprintln!("app bar could not reach past its band again: {error}");
+            log_error!("app bar could not reach past its band again: {error}");
         }
         if let Some(clip) = dock.clip
             && let Err(error) = set_clip(hwnd, &clip)
         {
-            eprintln!("app bar could not be clipped again: {error}");
+            log_error!("app bar could not be clipped again: {error}");
         }
     }
     (bar.events.fullscreen)();
@@ -445,7 +445,7 @@ fn dock_on_current_monitor(hwnd: HWND, placement: Placement) {
     };
     let before = dock(hwnd).map(|dock| dock.window);
     if let Err(error) = apply_dock(hwnd, bounds, placement, false) {
-        eprintln!("app bar could not be placed again: {error}");
+        log_error!("app bar could not be placed again: {error}");
     }
     if let Some(bar) = appbar(hwnd)
         && bar.dock.map(|dock| dock.window) != before

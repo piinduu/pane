@@ -109,13 +109,13 @@ pub fn show(dock: &WebviewWindow, places: &[PreviewPlace], fade: bool) -> tauri:
                 None => match unsafe { DwmRegisterThumbnail(destination, hwnd(window)) } {
                     Ok(thumbnail) => *shown.entry(window).or_insert(Drawn { thumbnail, opacity }),
                     Err(error) => {
-                        eprintln!("a window preview could not be made: {error}");
+                        log_error!("a window preview could not be made: {error}");
                         continue;
                     }
                 },
             };
             if let Err(error) = place_thumbnail(drawn, window, place, scale) {
-                eprintln!("a window preview could not be placed: {error}");
+                log_error!("a window preview could not be placed: {error}");
             }
         }
         shown.values().any(|drawn| drawn.opacity < u8::MAX)
@@ -168,7 +168,7 @@ fn raise(run: u64, opacity: u8) {
             if let Err(error) =
                 unsafe { DwmUpdateThumbnailProperties(drawn.thumbnail, &properties) }
             {
-                eprintln!("a window preview could not fade in: {error}");
+                log_error!("a window preview could not fade in: {error}");
             }
         }
     });
@@ -274,7 +274,7 @@ fn within(outer: RECT, inner: RECT, drawn: SIZE) -> RECT {
 
 fn unregister(thumbnail: Thumbnail) {
     if let Err(error) = unsafe { DwmUnregisterThumbnail(thumbnail) } {
-        eprintln!("a window preview could not be removed: {error}");
+        log_error!("a window preview could not be removed: {error}");
     }
 }
 

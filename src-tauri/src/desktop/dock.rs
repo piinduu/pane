@@ -65,14 +65,14 @@ thread_local! {
 
 pub fn setup(app: &AppHandle, events: appbar::Events) {
     let Some(window) = app.get_webview_window(LABEL) else {
-        eprintln!("the dock window is missing");
+        log_error!("the dock window is missing");
         return;
     };
     let registered = window
         .hwnd()
         .is_ok_and(|hwnd| appbar::register(hwnd, events));
     if !registered {
-        eprintln!("the dock could not be registered as an AppBar");
+        log_error!("the dock could not be registered as an AppBar");
     }
 
     // A hidden page gets no rendering updates, and those are what run the ResizeObserver that
@@ -89,14 +89,14 @@ pub fn setup(app: &AppHandle, events: appbar::Events) {
         })
         .and_then(|()| super::set_visible(&window, true));
     if let Err(error) = shown {
-        eprintln!("the dock could not be shown: {error}");
+        log_error!("the dock could not be shown: {error}");
     }
 }
 
 /// Takes the size the page laid the dock out at, in CSS pixels, and fits the window to it.
 pub fn resize(app: &AppHandle, width: f64, height: f64) {
     if !valid(width) || !valid(height) {
-        eprintln!("the dock page reported an impossible size: {width} x {height}");
+        log_error!("the dock page reported an impossible size: {width} x {height}");
         return;
     }
     LAID_OUT.set(Some((width, height)));
@@ -142,10 +142,10 @@ pub fn place(app: &AppHandle) {
             .and_then(|()| reach(hwnd, scale));
             match placed {
                 Ok(()) => PLACED_ON.set(Some(monitor::rect_of(&monitor))),
-                Err(error) => eprintln!("the dock could not be placed: {error}"),
+                Err(error) => log_error!("the dock could not be placed: {error}"),
             }
         }
-        Err(error) => eprintln!("the dock could not be placed: {error}"),
+        Err(error) => log_error!("the dock could not be placed: {error}"),
     }
     if let Some(apps) = app.try_state::<AppsWatch>() {
         apps.set_icon_size(icon_pixels(scale, size));
@@ -193,7 +193,7 @@ fn tell_size(app: &AppHandle, size: f64) {
         return;
     }
     if let Err(error) = app.emit(SCALE_EVENT, size) {
-        eprintln!("the dock size could not be sent: {error}");
+        log_error!("the dock size could not be sent: {error}");
     }
 }
 
@@ -290,24 +290,24 @@ pub fn suspend(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL)
         && let Err(error) = super::set_visible(&window, false)
     {
-        eprintln!("the dock could not be hidden: {error}");
+        log_error!("the dock could not be hidden: {error}");
     }
 }
 
 pub fn resume(app: &AppHandle, events: appbar::Events) {
     SUSPENDED.set(false);
     let Some(window) = app.get_webview_window(LABEL) else {
-        eprintln!("the dock window is missing");
+        log_error!("the dock window is missing");
         return;
     };
     let registered = window
         .hwnd()
         .is_ok_and(|hwnd| appbar::register(hwnd, events));
     if !registered {
-        eprintln!("the dock could not be registered as an AppBar");
+        log_error!("the dock could not be registered as an AppBar");
     }
     if let Err(error) = super::set_visible(&window, true) {
-        eprintln!("the dock could not be shown: {error}");
+        log_error!("the dock could not be shown: {error}");
     }
     place(app);
     backdrop::refresh_dock(app);
@@ -361,7 +361,7 @@ fn dock_monitor(app: &AppHandle) -> Option<Monitor> {
 
 fn listed_monitors(app: &AppHandle) -> Vec<Monitor> {
     app.available_monitors()
-        .inspect_err(|error| eprintln!("the monitors could not be listed: {error}"))
+        .inspect_err(|error| log_error!("the monitors could not be listed: {error}"))
         .unwrap_or_default()
 }
 
@@ -395,7 +395,7 @@ fn choose(monitors: &[RECT], preferred: RECT, covered: &[RECT], current: Option<
 
 fn primary_monitor(app: &AppHandle) -> Option<Monitor> {
     app.primary_monitor()
-        .inspect_err(|error| eprintln!("the primary monitor could not be read: {error}"))
+        .inspect_err(|error| log_error!("the primary monitor could not be read: {error}"))
         .ok()
         .flatten()
 }
