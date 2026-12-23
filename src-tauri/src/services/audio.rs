@@ -73,7 +73,7 @@ impl AudioWatch {
         };
         thread::Builder::new().name("audio".into()).spawn(move || {
             if let Err(error) = watch.run() {
-                eprintln!("the volume cannot be followed: {error}");
+                log_error!("the volume cannot be followed: {error}");
             }
         })?;
         Ok(Self { sender, current })
@@ -182,7 +182,7 @@ impl Watch {
             if burst.outputs_changed {
                 match active_outputs(&enumerator) {
                     Ok(found) => listed = found,
-                    Err(error) => eprintln!("the output devices could not be listed: {error}"),
+                    Err(error) => log_error!("the output devices could not be listed: {error}"),
                 }
             }
             if burst.device_changed {
@@ -194,7 +194,7 @@ impl Watch {
                         failures = 0;
                     }
                     Err(error) => {
-                        eprintln!("the output device cannot be followed: {error}");
+                        log_error!("the output device cannot be followed: {error}");
                         failures += 1;
                     }
                 }
@@ -208,7 +208,7 @@ impl Watch {
                     Ok(volume) => self.publish(Some(volume)),
                     // A device that is going away fails until Windows names the next default, which
                     // it then reports, so the last volume stays until then.
-                    Err(error) => eprintln!("the volume could not be read: {error}"),
+                    Err(error) => log_error!("the volume could not be read: {error}"),
                 },
             }
 
@@ -322,7 +322,7 @@ impl Followed {
             Ok(())
         };
         if let Err(error) = apply() {
-            eprintln!("the volume could not be changed: {error}");
+            log_error!("the volume could not be changed: {error}");
         }
     }
 }
@@ -367,11 +367,11 @@ fn outputs(listed: &[AudioOutput], current: &str) -> Vec<AudioOutput> {
 /// new default.
 fn choose(listed: &[AudioOutput], id: &str) {
     if !listed.iter().any(|output| output.id == id) {
-        eprintln!("{id} is not an output device that can be chosen");
+        log_error!("{id} is not an output device that can be chosen");
         return;
     }
     if let Err(error) = audio_policy::make_default(id) {
-        eprintln!("the output device could not be changed: {error}");
+        log_error!("the output device could not be changed: {error}");
     }
 }
 

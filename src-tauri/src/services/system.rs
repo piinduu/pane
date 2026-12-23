@@ -86,7 +86,7 @@ impl GlassWatch {
         let report = move || {
             match glass_allowed() {
                 Ok(allowed) => on_change(allowed),
-                Err(error) => eprintln!("the glass settings could not be read: {error}"),
+                Err(error) => log_error!("the glass settings could not be read: {error}"),
             }
             Ok(())
         };

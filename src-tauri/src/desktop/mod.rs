@@ -24,6 +24,7 @@ use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
 use crate::services::config::Shell;
+use crate::services::log;
 use crate::services::settings::Settings;
 use crate::services::wallpaper;
 
@@ -66,14 +67,17 @@ thread_local! {
     static SHELL: Cell<Shell> = const { Cell::new(Shell::Pane) };
 }
 
-/// Starts hiding the Windows taskbar before any window exists, so that the wait for Explorer runs
-/// while they are made. Registered right after the single-instance plugin: a second launch has
-/// already exited by then, and must not touch the taskbar of the first.
+/// Opens the log and starts hiding the Windows taskbar before any window exists, so that the wait
+/// for Explorer runs while they are made. Registered right after the single-instance plugin: a
+/// second launch has already exited by then, and must not touch the taskbar or the log of the first.
 pub fn start_plugin() -> TauriPlugin<Wry> {
-    tauri::plugin::Builder::new("taskbar-start")
+    tauri::plugin::Builder::new("desktop-start")
         .setup(|app, _| {
             APP.get_or_init(|| app.clone());
-            restore_taskbar_on_panic();
+            if let Some(dir) = state_dir(app) {
+                log::start(&dir);
+            }
+            watch_panics();
             hide_taskbar_in_background(app);
             Ok(())
         })
@@ -119,13 +123,13 @@ fn hide_taskbar_in_background(app: &AppHandle) {
                 dock::release(&finishing);
             });
             if let Err(error) = result {
-                eprintln!("the taskbar could not be hidden: {error}");
+                log_error!("the taskbar could not be hidden: {error}");
             }
         });
     match worker {
         Ok(_) => release_dock_after(app, TASKBAR_WAIT),
         Err(error) => {
-            eprintln!("the taskbar thread could not start: {error}");
+            log_error!("the taskbar thread could not start: {error}");
             dock::release(app);
         }
     }
@@ -142,7 +146,7 @@ fn release_dock_after(app: &AppHandle, wait: Duration) {
             let _ = handle.run_on_main_thread(move || dock::release(&released));
         });
     if let Err(error) = spawned {
-        eprintln!("the dock release could not be scheduled: {error}");
+        log_error!("the dock release could not be scheduled: {error}");
     }
 }
 
@@ -157,7 +161,7 @@ pub fn apply_settings(app: &AppHandle, settings: Settings) {
             on_fullscreen_changed();
         }
     }) {
-        eprintln!("the settings could not be applied: {error}");
+        log_error!("the settings could not be applied: {error}");
     }
 }
 
@@ -192,12 +196,12 @@ fn set_shell(app: &AppHandle, shell: Shell) {
 pub fn set_visible(window: &WebviewWindow, visible: bool) -> tauri::Result<()> {
     let webview = window.with_webview(move |webview| {
         if let Err(error) = unsafe { webview.controller().SetIsVisible(visible) } {
-            eprintln!("a webview could not change visibility: {error}");
+            log_error!("a webview could not change visibility: {error}");
         }
     });
     // The window itself must still follow: callers track it as shown or hidden.
     if let Err(error) = webview {
-        eprintln!("a webview could not change visibility: {error}");
+        log_error!("a webview could not change visibility: {error}");
     }
     if visible {
         window.show()
@@ -211,11 +215,11 @@ fn watch_wallpaper(app: &AppHandle) {
     // The watch runs on its own thread, and the windows are read on the main one.
     let watched = wallpaper::watch(move || {
         if let Err(error) = app.run_on_main_thread(repaint_backdrops) {
-            eprintln!("the backdrops could not be repainted: {error}");
+            log_error!("the backdrops could not be repainted: {error}");
         }
     });
     if let Err(error) = watched {
-        eprintln!("wallpaper changes cannot be watched: {error}");
+        log_error!("wallpaper changes cannot be watched: {error}");
     }
 }
 
@@ -233,14 +237,16 @@ pub fn teardown(app: &AppHandle) {
     if let Some(dir) = state_dir(app) {
         taskbar::restore(&dir);
     }
+    log::info(format_args!("Pane exited"));
 }
 
-// Without its taskbars and without Pane the user would be left with no way to switch apps until
-// Explorer or Pane restarts. Only the main thread's panic ends the app; another thread's does not.
-fn restore_taskbar_on_panic() {
+fn watch_panics() {
     let previous = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
         previous(info);
+        log::panic(info);
+        // Without its taskbars and without Pane the user would be left with no way to switch apps
+        // until Explorer or Pane restarts. Only the main thread's panic ends the app.
         if thread::current().name() == Some("main")
             && let Some(dir) = APP.get().and_then(state_dir)
         {
@@ -253,7 +259,7 @@ fn restore_taskbar_on_panic() {
 fn state_dir(app: &AppHandle) -> Option<PathBuf> {
     app.path()
         .app_local_data_dir()
-        .inspect_err(|error| eprintln!("the app data folder is unknown: {error}"))
+        .inspect_err(|error| log_error!("the app data folder is unknown: {error}"))
         .ok()
 }
 
@@ -265,7 +271,7 @@ fn watch_display_from_dock(app: &AppHandle) {
         .and_then(|dock| dock.hwnd().ok())
         .is_some_and(|hwnd| display::watch(hwnd, on_display_changed));
     if !watched {
-        eprintln!("display changes cannot be watched from the dock");
+        log_error!("display changes cannot be watched from the dock");
     }
 }
 
@@ -329,7 +335,7 @@ fn on_display_changed() {
         )
     };
     if timer == 0 {
-        eprintln!("display changes could not be scheduled");
+        log_error!("display changes could not be scheduled");
     }
     DISPLAY_TIMER.set(timer);
 }
@@ -394,7 +400,7 @@ fn on_fullscreen_changed() {
             Ok(())
         };
         if let Err(error) = result {
-            eprintln!("{label} could not change visibility: {error}");
+            log_error!("{label} could not change visibility: {error}");
         }
     }
 }

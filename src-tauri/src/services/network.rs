@@ -88,7 +88,7 @@ impl NetworkWatch {
             .name("network".into())
             .spawn(move || {
                 if let Err(error) = watch.run(sender) {
-                    eprintln!("the network cannot be followed: {error}");
+                    log_error!("the network cannot be followed: {error}");
                 }
             })?;
         Ok(Self { current })
@@ -138,7 +138,7 @@ impl Watch {
                 }
                 // The last connection stays until a read works.
                 Err(error) => {
-                    eprintln!("the network could not be read: {error}");
+                    log_error!("the network could not be read: {error}");
                     failures += 1;
                 }
             }

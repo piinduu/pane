@@ -67,7 +67,7 @@ impl SystemPage {
             Opener::WindowsKey(key) => keys::press_with_windows_key(key),
             Opener::WindowsKeyAlone => {
                 if !keys::press(VK_LWIN) {
-                    eprintln!("{self:?} could not be opened");
+                    log_error!("{self:?} could not be opened");
                 }
             }
         }
@@ -86,7 +86,7 @@ pub fn close_focused_system_page() {
     }
     // Escape reaches the page, which has the focus, and every one of them closes with it.
     if !keys::press(VK_ESCAPE) {
-        eprintln!("the system page in front could not be closed");
+        log_error!("the system page in front could not be closed");
         return;
     }
     let deadline = Instant::now() + CLOSE_TIMEOUT;
@@ -106,11 +106,11 @@ fn open_uri(uri: &'static str) {
     let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     let opened = shell::spawn("system-page", move || {
         if let Err(error) = shell::open_uri(uri) {
-            eprintln!("{uri} could not be opened: {error}");
+            log_error!("{uri} could not be opened: {error}");
         }
     });
     if let Err(error) = opened {
-        eprintln!("{uri} could not be opened: {error}");
+        log_error!("{uri} could not be opened: {error}");
     }
 }
 

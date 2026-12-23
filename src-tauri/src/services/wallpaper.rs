@@ -110,7 +110,7 @@ pub fn read() -> Result<Desktop> {
         let path = match unsafe { wallpaper.GetWallpaper(id.as_pcwstr()) } {
             Ok(path) => Some(CoString(path).text()),
             Err(error) => {
-                eprintln!("the wallpaper of a monitor could not be read: {error}");
+                log_error!("the wallpaper of a monitor could not be read: {error}");
                 None
             }
         };
@@ -122,7 +122,7 @@ pub fn read() -> Result<Desktop> {
                 .or_insert_with_key(|path| match decode(&factory, path) {
                     Ok(picture) => Some(Arc::new(picture)),
                     Err(error) => {
-                        eprintln!("wallpaper {path} could not be read: {error}");
+                        log_error!("wallpaper {path} could not be read: {error}");
                         None
                     }
                 })
@@ -149,7 +149,7 @@ pub fn watch(on_change: impl Fn() + Send + 'static) -> std::io::Result<()> {
         .name("wallpaper-watch".into())
         .spawn(move || {
             if let Err(error) = watch_keys(on_change) {
-                eprintln!("the wallpaper keys cannot be watched: {error}");
+                log_error!("the wallpaper keys cannot be watched: {error}");
             }
         })
         .map(|_| ())

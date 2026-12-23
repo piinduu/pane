@@ -17,7 +17,7 @@ pub fn press_with_windows_key(key: VIRTUAL_KEY) {
     let inputs = chord(key);
     let sent = send(&inputs);
     if sent != inputs.len() {
-        eprintln!("Windows + {} could not be pressed", key.0);
+        log_error!("Windows + {} could not be pressed", key.0);
         // A key left down would turn every later key into a shortcut.
         send(&release(key, sent));
     }

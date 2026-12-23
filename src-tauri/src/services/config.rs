@@ -232,7 +232,7 @@ pub fn watch(dir: &Path, on_change: impl Fn() + Send + 'static) -> io::Result<()
         .name("config-watch".into())
         .spawn(move || {
             if let Err(error) = watch_dir(&dir, on_change) {
-                eprintln!("the settings file cannot be watched: {error}");
+                log_error!("the settings file cannot be watched: {error}");
             }
         })
         .map(|_| ())

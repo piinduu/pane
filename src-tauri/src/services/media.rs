@@ -118,7 +118,7 @@ impl MediaWatch {
         };
         thread::Builder::new().name("media".into()).spawn(move || {
             if let Err(error) = watch.run() {
-                eprintln!("media sessions cannot be followed: {error}");
+                log_error!("media sessions cannot be followed: {error}");
             }
         })?;
         Ok(Self { sender, current })
@@ -199,7 +199,7 @@ impl Watch {
                 followed = manager.GetCurrentSession().ok().and_then(|session| {
                     Followed::new(session, &self.sender)
                         .inspect_err(|error| {
-                            eprintln!("a media session cannot be followed: {error}")
+                            log_error!("a media session cannot be followed: {error}")
                         })
                         .ok()
                 });
@@ -371,7 +371,7 @@ impl State {
         if changes.track {
             match read_track(session) {
                 Ok((track, artwork)) => (self.track, self.artwork) = (track, artwork),
-                Err(error) => eprintln!("the track could not be read: {error}"),
+                Err(error) => log_error!("the track could not be read: {error}"),
             }
         }
         if changes.playback {
@@ -382,13 +382,13 @@ impl State {
                     self.progress = self.progress.map(|p| p.carried(now, playing, rate));
                     self.playback = playback;
                 }
-                Err(error) => eprintln!("the playback state could not be read: {error}"),
+                Err(error) => log_error!("the playback state could not be read: {error}"),
             }
         }
         if changes.timeline {
             match read_timeline(session, &self.playback, now) {
                 Ok((progress, start)) => (self.progress, self.start) = (progress, start),
-                Err(error) => eprintln!("the timeline could not be read: {error}"),
+                Err(error) => log_error!("the timeline could not be read: {error}"),
             }
         }
     }
@@ -485,7 +485,7 @@ fn read_track(session: &Session) -> Result<(Option<Track>, Option<Artwork>)> {
     // A track without a cover, or with one that cannot be read, is still shown.
     let artwork = properties.Thumbnail().ok().and_then(|thumbnail| {
         read_artwork(&thumbnail)
-            .inspect_err(|error| eprintln!("the cover could not be read: {error}"))
+            .inspect_err(|error| log_error!("the cover could not be read: {error}"))
             .ok()
     });
     Ok((Some(track), artwork))
@@ -563,7 +563,7 @@ fn act(session: &Session, state: &State, action: MediaAction) {
         MediaAction::Repeat { mode } => session.TryChangeAutoRepeatModeAsync(mode.into()),
     };
     if let Err(error) = sent {
-        eprintln!("the media session refused {action:?}: {error}");
+        log_error!("the media session refused {action:?}: {error}");
     }
 }
 

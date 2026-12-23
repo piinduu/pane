@@ -1,6 +1,9 @@
+// First, for its `log_error!` to reach the modules after it.
+#[macro_use]
+mod services;
+
 mod commands;
 mod desktop;
-mod services;
 
 use std::path::PathBuf;
 
@@ -136,14 +139,14 @@ fn watch_glass(app: &AppHandle) {
     let emitter = app.clone();
     match GlassWatch::start(move |allowed| {
         if let Err(error) = emitter.emit(GLASS_EVENT, allowed) {
-            eprintln!("the glass change could not be sent: {error}");
+            log_error!("the glass change could not be sent: {error}");
         }
     }) {
         // Kept in the app state so the watch lives as long as Pane.
         Ok(watch) => {
             app.manage(watch);
         }
-        Err(error) => eprintln!("the glass settings cannot be watched: {error}"),
+        Err(error) => log_error!("the glass settings cannot be watched: {error}"),
     }
 }
 
@@ -154,13 +157,13 @@ fn watch_media(app: &AppHandle) {
             flyout::close_if_showing(&emitter, Panel::Media);
         }
         if let Err(error) = emitter.emit(MEDIA_EVENT, now_playing) {
-            eprintln!("the media change could not be sent: {error}");
+            log_error!("the media change could not be sent: {error}");
         }
     }) {
         Ok(watch) => {
             app.manage(watch);
         }
-        Err(error) => eprintln!("media sessions cannot be followed: {error}"),
+        Err(error) => log_error!("media sessions cannot be followed: {error}"),
     }
 }
 
@@ -171,13 +174,13 @@ fn watch_audio(app: &AppHandle) {
             flyout::close_if_showing(&emitter, Panel::Volume);
         }
         if let Err(error) = emitter.emit(VOLUME_EVENT, volume) {
-            eprintln!("the volume could not be sent: {error}");
+            log_error!("the volume could not be sent: {error}");
         }
     }) {
         Ok(watch) => {
             app.manage(watch);
         }
-        Err(error) => eprintln!("the volume cannot be followed: {error}"),
+        Err(error) => log_error!("the volume cannot be followed: {error}"),
     }
 }
 
@@ -185,13 +188,13 @@ fn watch_network(app: &AppHandle) {
     let emitter = app.clone();
     match NetworkWatch::start(move |network| {
         if let Err(error) = emitter.emit(NETWORK_EVENT, network) {
-            eprintln!("the network could not be sent: {error}");
+            log_error!("the network could not be sent: {error}");
         }
     }) {
         Ok(watch) => {
             app.manage(watch);
         }
-        Err(error) => eprintln!("the network cannot be followed: {error}"),
+        Err(error) => log_error!("the network cannot be followed: {error}"),
     }
 }
 
@@ -199,13 +202,13 @@ fn watch_battery(app: &AppHandle) {
     let emitter = app.clone();
     match BatteryWatch::start(move |battery| {
         if let Err(error) = emitter.emit(BATTERY_EVENT, battery) {
-            eprintln!("the battery could not be sent: {error}");
+            log_error!("the battery could not be sent: {error}");
         }
     }) {
         Ok(watch) => {
             app.manage(watch);
         }
-        Err(error) => eprintln!("the battery cannot be followed: {error}"),
+        Err(error) => log_error!("the battery cannot be followed: {error}"),
     }
 }
 
@@ -213,13 +216,13 @@ fn watch_radios(app: &AppHandle) {
     let emitter = app.clone();
     match RadiosWatch::start(move |radios| {
         if let Err(error) = emitter.emit(RADIOS_EVENT, radios) {
-            eprintln!("the radios could not be sent: {error}");
+            log_error!("the radios could not be sent: {error}");
         }
     }) {
         Ok(watch) => {
             app.manage(watch);
         }
-        Err(error) => eprintln!("the radios cannot be followed: {error}"),
+        Err(error) => log_error!("the radios cannot be followed: {error}"),
     }
 }
 
@@ -227,13 +230,13 @@ fn watch_appearance(app: &AppHandle) {
     let emitter = app.clone();
     match AppearanceWatch::start(move |appearance| {
         if let Err(error) = emitter.emit(APPEARANCE_EVENT, appearance) {
-            eprintln!("the appearance could not be sent: {error}");
+            log_error!("the appearance could not be sent: {error}");
         }
     }) {
         Ok(watch) => {
             app.manage(watch);
         }
-        Err(error) => eprintln!("the appearance cannot be followed: {error}"),
+        Err(error) => log_error!("the appearance cannot be followed: {error}"),
     }
 }
 
@@ -241,7 +244,7 @@ fn config_path(app: &AppHandle) -> Option<PathBuf> {
     match app.path().app_config_dir() {
         Ok(dir) => Some(dir.join(config::FILE_NAME)),
         Err(error) => {
-            eprintln!("the settings folder is unknown: {error}");
+            log_error!("the settings folder is unknown: {error}");
             None
         }
     }
@@ -254,7 +257,7 @@ fn watch_settings(app: &AppHandle) {
     let handle = app.clone();
     let started = SettingsWatch::start(path, move |settings| {
         if let Err(error) = handle.emit(SETTINGS_EVENT, settings.page()) {
-            eprintln!("the settings could not be sent: {error}");
+            log_error!("the settings could not be sent: {error}");
         }
         autostart::apply(settings.autostart);
         desktop::apply_settings(&handle, settings);
@@ -263,7 +266,7 @@ fn watch_settings(app: &AppHandle) {
         Ok(watch) => {
             app.manage(watch);
         }
-        Err(error) => eprintln!("the settings cannot be read: {error}"),
+        Err(error) => log_error!("the settings cannot be read: {error}"),
     }
 }
 
@@ -278,12 +281,12 @@ fn watch_apps(app: &AppHandle) {
         dock::icon_size(app),
         move |apps| {
             if let Err(error) = emitter.emit(DOCK_APPS_EVENT, apps) {
-                eprintln!("the dock apps could not be sent: {error}");
+                log_error!("the dock apps could not be sent: {error}");
             }
         },
         move || {
             if let Err(error) = windows_emitter.emit(DOCK_WINDOWS_EVENT, ()) {
-                eprintln!("the change of app windows could not be sent: {error}");
+                log_error!("the change of app windows could not be sent: {error}");
             }
         },
     );
@@ -291,6 +294,6 @@ fn watch_apps(app: &AppHandle) {
         Ok(watch) => {
             app.manage(watch);
         }
-        Err(error) => eprintln!("the pinned apps cannot be read: {error}"),
+        Err(error) => log_error!("the pinned apps cannot be read: {error}"),
     }
 }

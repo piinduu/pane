@@ -104,7 +104,7 @@ pub fn take_focus_from(taskbar: HWND) {
     }
     keys::claim_last_input();
     if !unsafe { SetForegroundWindow(target) }.as_bool() {
-        eprintln!("the focus could not be taken from the hidden taskbar");
+        log_error!("the focus could not be taken from the hidden taskbar");
     }
 }
 
@@ -124,7 +124,7 @@ pub fn watch(on_change: impl Fn(Vec<AppWindow>) + Send + 'static) -> io::Result<
         .name("app-windows".into())
         .spawn(move || {
             if let Err(error) = run(Box::new(on_change)) {
-                eprintln!("app windows cannot be followed: {error}");
+                log_error!("app windows cannot be followed: {error}");
             }
         })?;
     Ok(())
@@ -151,7 +151,7 @@ pub fn bring_to_front(handle: isize) {
     // In front first: the restore then runs on a thread that already has the foreground, and does
     // not have to win it back from the window it was posted behind.
     if !unsafe { SetForegroundWindow(window) }.as_bool() {
-        eprintln!("a window could not be brought to the front");
+        log_error!("a window could not be brought to the front");
     }
     // Async: a window that has stopped responding must not hold up the dock.
     if unsafe { IsIconic(window) }.as_bool() {
@@ -170,7 +170,7 @@ pub fn close(handle: isize) {
     let window = HWND(handle as *mut _);
     let close = WPARAM(SC_CLOSE as usize);
     if let Err(error) = unsafe { PostMessageW(Some(window), WM_SYSCOMMAND, close, LPARAM(0)) } {
-        eprintln!("a window could not be asked to close: {error}");
+        log_error!("a window could not be asked to close: {error}");
     }
 }
 
@@ -365,7 +365,7 @@ fn run(on_change: Box<dyn Fn(Vec<AppWindow>)>) -> Result<()> {
         )
     };
     if hook.is_invalid() {
-        eprintln!("virtual desktop changes cannot be followed");
+        log_error!("virtual desktop changes cannot be followed");
     }
     publish();
 
@@ -399,7 +399,7 @@ fn publish() {
 fn settle() {
     let window = HWND(WINDOW.get() as *mut _);
     if unsafe { SetTimer(Some(window), SETTLE_TIMER, SETTLE_MS, None) } == 0 {
-        eprintln!("a change of the app windows could not be scheduled");
+        log_error!("a change of the app windows could not be scheduled");
     }
 }
 

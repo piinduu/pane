@@ -95,7 +95,7 @@ impl SettingsWatch {
         let first = match read_settings(&path) {
             Ok(settings) => Some(settings),
             Err(error) => {
-                eprintln!("{} could not be read: {error}", path.display());
+                log_error!("{} could not be read: {error}", path.display());
                 None
             }
         };
@@ -137,7 +137,7 @@ fn run(
             }
             Ok(_) => {}
             // A mistake while editing keeps what was there.
-            Err(error) => eprintln!("{} could not be read: {error}", path.display()),
+            Err(error) => log_error!("{} could not be read: {error}", path.display()),
         }
     }
 }
