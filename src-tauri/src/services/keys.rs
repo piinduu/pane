@@ -1,10 +1,10 @@
-//! Shortcuts Pane presses for the user, for what Windows opens only from the keyboard.
+//! Input Pane makes for the user, for what Windows does only in answer to it.
 
 use std::mem::size_of;
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
-    VIRTUAL_KEY, VK_LWIN,
+    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+    SendInput, VIRTUAL_KEY, VK_LWIN,
 };
 
 /// Unassigned, so pressing it does nothing but stop a lone Windows key from opening Start. The
@@ -30,6 +30,15 @@ pub fn press(key: VIRTUAL_KEY) -> bool {
         keyboard(key, KEYEVENTF_KEYUP),
     ];
     send(&inputs) == inputs.len()
+}
+
+/// Moves the mouse by nothing. Windows lets only the process behind the last input choose the window
+/// in front, and this makes it Pane without any app noticing.
+pub fn claim_last_input() {
+    send(&[INPUT {
+        r#type: INPUT_MOUSE,
+        ..Default::default()
+    }]);
 }
 
 fn send(inputs: &[INPUT]) -> usize {

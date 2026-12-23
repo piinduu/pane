@@ -2,7 +2,7 @@
 //! taskbar receives them, so Pane opens the taskbar's own hidden icons under the menu bar and
 //! leaves every click on them to the taskbar.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -15,8 +15,8 @@ use windows::Win32::UI::Accessibility::{
     UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId, UIA_InvokePatternId, UIA_TextPatternId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, GetForegroundWindow, GetShellWindow, GetWindowRect,
-    IsWindowVisible, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
+    FindWindowExW, FindWindowW, GetForegroundWindow, GetWindowRect, IsWindowVisible,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
 };
 use windows::core::{Error, PCWSTR, Result, w};
 
@@ -126,6 +126,12 @@ pub fn close() -> Result<()> {
     })
 }
 
+/// Whether they are on screen, or being opened or closed. They need the focus of the taskbar then,
+/// and give it back themselves.
+pub fn in_use() -> bool {
+    matches!(PRESSING.try_lock(), Err(TryLockError::WouldBlock)) || is_on_screen()
+}
+
 /// `close` on a thread of its own, for the main thread.
 pub fn close_in_background() {
     if !is_on_screen() {
@@ -212,16 +218,10 @@ fn place_at(window: HWND, anchor: Anchor, placed_for: Option<i32>) -> Result<i32
     Ok(width)
 }
 
-/// The `^` button leaves the focus on the taskbar, which Pane keeps hidden, so keys would go
-/// nowhere the user can see. It goes to the app on top, or the desktop, as if the hidden icons had
-/// closed on their own. Pane may hand it on: the click that closed them was its input.
+/// The `^` button leaves the focus on the taskbar, which Pane keeps hidden.
 fn give_focus_back() {
-    if unsafe { GetForegroundWindow() } != taskbar().unwrap_or_default() {
-        return;
-    }
-    let target = app_windows::topmost().unwrap_or_else(|| unsafe { GetShellWindow() });
-    if !target.is_invalid() {
-        let _ = unsafe { SetForegroundWindow(target) };
+    if let Ok(taskbar) = taskbar() {
+        app_windows::take_focus_from(taskbar);
     }
 }
 

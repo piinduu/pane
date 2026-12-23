@@ -19,12 +19,13 @@ use windows::Win32::UI::Shell::{
     ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CHILDID_SELF, EVENT_OBJECT_SHOW, FindWindowExW, FindWindowW, IsWindowVisible, OBJID_WINDOW,
-    SW_HIDE, SW_SHOWNA, ShowWindowAsync, WINEVENT_OUTOFCONTEXT,
+    CHILDID_SELF, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, FindWindowExW, FindWindowW,
+    IsWindowVisible, OBJID_WINDOW, SW_HIDE, SW_SHOWNA, ShowWindowAsync, WINEVENT_OUTOFCONTEXT,
 };
 use windows::core::{PCWSTR, w};
 
 use crate::services::window::{class_name, process_of};
+use crate::services::{app_windows, hidden_icons};
 
 const SETTING_FILE_NAME: &str = "taskbar-state";
 const HIDDEN_MARKER_FILE_NAME: &str = "taskbar-hidden";
@@ -42,8 +43,11 @@ const AUTO_HIDE_BIT: u8 = 0x01;
 /// Set when Pane gives the taskbar back or quits, so that a hide still under way does not undo it.
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 
+const EVENTS: [u32; 2] = [EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND];
+
 thread_local! {
-    static SHOW_HOOK: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
+    static HOOKS: Cell<[Option<HWINEVENTHOOK>; EVENTS.len()]> =
+        const { Cell::new([None; EVENTS.len()]) };
 }
 
 pub fn hide(dir: &Path) {
@@ -178,19 +182,19 @@ fn hide_taskbars(dir: &Path, explorer_process: u32, shown_before: &[isize]) {
     }
     let marker = dir.join(HIDDEN_MARKER_FILE_NAME);
     // Watched first: a taskbar Explorer creates while they are listed is then hidden as it shows.
-    watch_shows(explorer_process);
+    watch(explorer_process);
     let shown: Vec<HWND> = taskbars()
         .into_iter()
         .filter(|&t| is_shown(t) || shown_before.contains(&(t.0 as isize)))
         .collect();
     if !should_hide(!shown.is_empty(), marker.exists()) {
-        unwatch_shows();
+        unwatch();
         return;
     }
     if let Err(error) = create_marker(&marker) {
         // Only the marker tells the next start to show them again after a crash.
         eprintln!("the taskbars could not be marked as hidden, so they stay shown: {error}");
-        unwatch_shows();
+        unwatch();
         return;
     }
     for taskbar in shown {
@@ -204,7 +208,7 @@ fn should_hide(any_shown: bool, marked: bool) -> bool {
 }
 
 fn show_taskbars(dir: &Path) {
-    unwatch_shows();
+    unwatch();
     let marker = dir.join(HIDDEN_MARKER_FILE_NAME);
     if !marker.exists() {
         return;
@@ -223,45 +227,53 @@ fn show_taskbars(dir: &Path) {
 }
 
 // Explorer shows a taskbar again on its own, for example the one of a monitor just plugged in.
-fn watch_shows(explorer_process: u32) {
-    unwatch_shows();
-    let hook = unsafe {
-        SetWinEventHook(
-            EVENT_OBJECT_SHOW,
-            EVENT_OBJECT_SHOW,
-            None,
-            Some(on_show),
-            explorer_process,
-            0,
-            WINEVENT_OUTOFCONTEXT,
-        )
-    };
-    if hook.is_invalid() {
-        eprintln!("taskbars shown again by Explorer cannot be hidden");
-        return;
-    }
-    SHOW_HOOK.set(Some(hook));
+// It also focuses a hidden one, on Win+T, Win+B or when the last window in front closes.
+fn watch(explorer_process: u32) {
+    unwatch();
+    HOOKS.set(EVENTS.map(|event| {
+        let hook = unsafe {
+            SetWinEventHook(
+                event,
+                event,
+                None,
+                Some(on_event),
+                explorer_process,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            )
+        };
+        if hook.is_invalid() {
+            eprintln!("event {event:#x} of the hidden taskbars cannot be watched");
+            return None;
+        }
+        Some(hook)
+    }));
 }
 
-fn unwatch_shows() {
+fn unwatch() {
     // Reached from the panic hook too, possibly while the thread is ending.
-    let hook = SHOW_HOOK.try_with(Cell::take).ok().flatten();
-    if let Some(hook) = hook {
+    let hooks = HOOKS.try_with(Cell::take).unwrap_or_default();
+    for hook in hooks.into_iter().flatten() {
         let _ = unsafe { UnhookWinEvent(hook) };
     }
 }
 
-unsafe extern "system" fn on_show(
+unsafe extern "system" fn on_event(
     _hook: HWINEVENTHOOK,
-    _event: u32,
+    event: u32,
     window: HWND,
     object: i32,
     child: i32,
     _thread: u32,
     _time: u32,
 ) {
-    if object == OBJID_WINDOW.0 && child == CHILDID_SELF as i32 && is_taskbar(window) {
+    if object != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || !is_taskbar(window) {
+        return;
+    }
+    if event == EVENT_OBJECT_SHOW {
         hide_async(window);
+    } else if !hidden_icons::in_use() {
+        app_windows::take_focus_from(window);
     }
 }
 
