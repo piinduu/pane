@@ -8,8 +8,7 @@ use windows::Win32::Foundation::RECT;
 use super::backdrop::{Layout, Tone, luminance};
 
 /// Logical pixels at each end of the bar that hold text. Fixed, and not what the widgets take at
-/// the moment, so that the colour never changes with the title of a song. `--bar-ink-left` and
-/// `--bar-ink-right` in `src/theme/tokens.css` shade the same areas.
+/// the moment, so that the colour never changes with the title of a song.
 const LEFT: f64 = 60.0;
 const RIGHT: f64 = 580.0;
 /// Logical pixels between samples, about the detail that the copy of the wallpaper keeps.
@@ -20,8 +19,8 @@ const VISIBLE: f32 = 3.0;
 const EASY: f32 = 4.5;
 /// Share of the wallpaper under the text that may fall short before it counts.
 const TOLERATED: f32 = 0.05;
-/// How many times more of the wallpaper white text may lose than black text. The page can darken the
-/// wallpaper behind white text a lot, while whitening it behind black text washes its colours out.
+/// How many times more of the wallpaper white text may lose than black text. The dark shadow the page
+/// puts around white text makes up for far more than a light one around black text.
 const WHITE_HELP: f32 = 2.5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
