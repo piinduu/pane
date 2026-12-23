@@ -103,14 +103,12 @@ describe('MenuBar', () => {
     const wrapper = mountBar()
 
     expect(wrapper.get('header').classes()).toContain('menubar--clear')
-    for (const left of ['.pane-menu-button', '.shade--left']) {
-      expect(wrapper.get(left).classes()).toContain('ink--dark')
-      expect(wrapper.get(left).classes()).not.toContain('ink--weak')
-    }
-    for (const right of ['.menubar__status', '.shade--right']) {
-      expect(wrapper.get(right).classes()).toContain('ink--light')
-      expect(wrapper.get(right).classes()).toContain('ink--weak')
-    }
+    const left = wrapper.get('.pane-menu-button').classes()
+    expect(left).toContain('ink--dark')
+    expect(left).not.toContain('ink--weak')
+    const right = wrapper.get('.menubar__status').classes()
+    expect(right).toContain('ink--light')
+    expect(right).toContain('ink--weak')
   })
 
   it('stays solid when glass is off', () => {

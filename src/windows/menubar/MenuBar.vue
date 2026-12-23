@@ -47,10 +47,6 @@ function inkClasses(end?: Ink) {
       <component :is="WIDGETS[widget]" v-for="widget in widgets" :key="widget" />
       <MenuClock />
     </div>
-    <template v-if="ink">
-      <div class="shade shade--left" :class="inkClasses(ink.left)" />
-      <div class="shade shade--right" :class="inkClasses(ink.right)" />
-    </template>
   </header>
 </template>
 
@@ -67,55 +63,23 @@ function inkClasses(end?: Ink) {
 }
 
 .menubar--clear {
-  isolation: isolate;
   background: none;
   border-bottom-color: transparent;
 }
 
 /* The colours follow the wallpaper behind each end of the bar, not the Windows theme. */
 .ink--light {
-  --shade: var(--bar-light-shade);
   --shadow: var(--bar-light-shadow);
   color: var(--glass-light-text);
 }
 
 .ink--dark {
-  --shade: var(--bar-dark-shade);
   --shadow: var(--bar-dark-shadow);
   color: var(--glass-dark-text);
 }
 
-.ink--dark.ink--weak {
-  --shade: var(--bar-dark-shade-weak);
-}
-
-.ink--weak:not(.shade) {
+.ink--weak {
   filter: var(--shadow);
-}
-
-.shade {
-  position: absolute;
-  inset: 0 0 -1px;
-  z-index: -1;
-  background: var(--shade);
-  pointer-events: none;
-}
-
-/* Each end has its own shade, and they cross over where the bar has no text. */
-.shade--left {
-  mask-image: linear-gradient(
-    to right,
-    #000 var(--bar-ink-left),
-    transparent calc(100% - var(--bar-ink-right))
-  );
-}
-
-.shade--right {
-  mask-image: linear-gradient(
-    to left,
-    #000 var(--bar-ink-right),
-    transparent calc(100% - var(--bar-ink-left))
-  );
 }
 
 .menubar__status {
