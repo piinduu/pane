@@ -1,4 +1,4 @@
-//! The glass behind a bar: the part of the wallpaper the bar covers, blurred, as an image
+//! The glass behind the dock or a panel: the part of the wallpaper it covers, blurred, as an image
 //! the page can draw. Windows only blurs other windows through DWM, which some machines leave
 //! opaque, but nothing but the wallpaper is ever behind a bar that reserves its space.
 
@@ -113,7 +113,7 @@ pub struct BackdropImage {
     pub tone: Tone,
 }
 
-/// Whether the strip is light or dark overall, so the bar can pick a tint and text colour
+/// Whether the strip is light or dark overall, so the page can pick a tint and text colour
 /// that read well on it instead of following the Windows theme.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
@@ -171,7 +171,7 @@ impl Backdrop {
 }
 
 impl Layout<'_> {
-    fn color_at(&self, x: f64, y: f64) -> Rgb {
+    pub(super) fn color_at(&self, x: f64, y: f64) -> Rgb {
         let Some(picture) = self.picture.filter(|p| p.width > 0 && p.height > 0) else {
             return self.background;
         };
@@ -255,7 +255,7 @@ impl Image {
 }
 
 /// WCAG relative luminance of an sRGB colour with channels in 0..255.
-fn luminance(color: Rgb) -> f32 {
+pub(super) fn luminance(color: Rgb) -> f32 {
     let [r, g, b] = color.map(|c| {
         let c = c / 255.0;
         if c <= 0.04045 {

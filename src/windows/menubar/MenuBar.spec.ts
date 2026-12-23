@@ -1,15 +1,15 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
-import type { BackdropImage } from '@/bindings/BackdropImage'
+import type { BarInk } from '@/bindings/BarInk'
 import type { PageSettings } from '@/bindings/PageSettings'
 import MenuBar from './MenuBar.vue'
 
-const backdrop = ref<BackdropImage | null>(null)
+const barInk = ref<BarInk | null>(null)
 const glassAllowed = ref(true)
 const settings = ref<PageSettings | null>(null)
 const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()))
-vi.mock('@/composables/useBackdrop', () => ({ useBackdrop: () => backdrop }))
+vi.mock('@/composables/useBarInk', () => ({ useBarInk: () => barInk }))
 vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
 vi.mock('@/composables/useSettings', () => ({ useSettings: () => settings }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
@@ -32,7 +32,7 @@ function mountBar() {
 
 describe('MenuBar', () => {
   beforeEach(() => {
-    backdrop.value = null
+    barInk.value = null
     glassAllowed.value = true
     settings.value = {
       glass: true,
@@ -91,32 +91,34 @@ describe('MenuBar', () => {
     expect(invoke).toHaveBeenCalledWith('close_flyout_and_hidden_icons')
   })
 
-  it('stays solid until there is a backdrop', () => {
+  it('stays solid until the wallpaper has been read', () => {
     const wrapper = mountBar()
-    expect(wrapper.get('header').classes()).not.toContain('menubar--glass')
+
+    expect(wrapper.get('header').classes()).not.toContain('menubar--clear')
+    expect(wrapper.find('.ink').exists()).toBe(false)
   })
 
-  it('shows the backdrop as glass', () => {
-    backdrop.value = { url: 'data:image/bmp;base64,AAAA', tone: 'dark' }
-    const header = mountBar().get('header')
+  it('gives each end the text colour that its wallpaper needs', () => {
+    barInk.value = { left: { tone: 'dark', weak: false }, right: { tone: 'light', weak: true } }
+    const wrapper = mountBar()
 
-    expect(header.classes()).toContain('menubar--glass')
-    expect(header.attributes('style')).toContain('url(data:image/bmp;base64,AAAA)')
+    expect(wrapper.get('header').classes()).toContain('menubar--clear')
+    for (const left of ['.pane-menu-button', '.shade--left']) {
+      expect(wrapper.get(left).classes()).toContain('ink--dark')
+      expect(wrapper.get(left).classes()).not.toContain('ink--weak')
+    }
+    for (const right of ['.menubar__status', '.shade--right']) {
+      expect(wrapper.get(right).classes()).toContain('ink--light')
+      expect(wrapper.get(right).classes()).toContain('ink--weak')
+    }
   })
 
-  it('takes its colours from the tone of the wallpaper', () => {
-    backdrop.value = { url: 'data:image/bmp;base64,AAAA', tone: 'light' }
-    const header = mountBar().get('header')
-
-    expect(header.classes()).toContain('menubar--light')
-    expect(header.classes()).not.toContain('menubar--dark')
-  })
-
-  it('stays solid when Windows settings turn glass off', () => {
-    backdrop.value = { url: 'data:image/bmp;base64,AAAA', tone: 'dark' }
+  it('stays solid when glass is off', () => {
+    barInk.value = { left: { tone: 'dark', weak: false }, right: { tone: 'dark', weak: false } }
     glassAllowed.value = false
-    const header = mountBar().get('header')
+    const wrapper = mountBar()
 
-    expect(header.classes()).not.toContain('menubar--glass')
+    expect(wrapper.get('header').classes()).not.toContain('menubar--clear')
+    expect(wrapper.find('.ink').exists()).toBe(false)
   })
 })

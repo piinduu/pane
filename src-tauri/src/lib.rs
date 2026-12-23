@@ -48,6 +48,7 @@ pub fn run() {
             commands::app_previews,
             commands::appearance,
             commands::backdrop,
+            commands::bar_ink,
             commands::battery,
             commands::clock_format,
             commands::close_flyout,

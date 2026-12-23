@@ -66,7 +66,7 @@ impl Panel {
         }
     }
 
-    /// Whether its glass is the wallpaper under it, as the bar's. The media panel has its cover.
+    /// Whether its glass is the wallpaper under it, as the dock's. The media panel has its cover.
     pub fn shows_wallpaper(self) -> bool {
         self != Self::Media
     }

@@ -11,6 +11,7 @@ pub mod com;
 pub mod config;
 pub mod hidden_icons;
 mod imaging;
+pub mod ink;
 mod keys;
 pub mod media;
 pub mod network;

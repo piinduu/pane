@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, type Component } from 'vue'
+import type { Ink } from '@/bindings/Ink'
 import type { Widget } from '@/bindings/Widget'
-import { useBackdrop } from '@/composables/useBackdrop'
+import { useBarInk } from '@/composables/useBarInk'
 import { useGlass } from '@/composables/useGlass'
 import { useSettings } from '@/composables/useSettings'
 import { closeFlyoutAndHiddenIcons } from '@/windows/flyout/control'
@@ -25,24 +26,31 @@ const WIDGETS: Record<Widget, Component> = {
 
 const settings = useSettings()
 const widgets = computed(() => settings.value?.widgets ?? [])
-const backdrop = useBackdrop()
+const barInk = useBarInk()
 const glassAllowed = useGlass()
-const glass = computed(() => (glassAllowed.value ? backdrop.value : null))
-const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.url})` } : {}))
+// Without it the bar is solid: text of the wrong colour on the bare wallpaper could not be read.
+const ink = computed(() => (glassAllowed.value ? barInk.value : null))
+
+function inkClasses(end?: Ink) {
+  return end ? ['ink', `ink--${end.tone}`, { 'ink--weak': end.weak }] : []
+}
 </script>
 
 <template>
   <header
     class="menubar"
-    :class="glass ? ['menubar--glass', `menubar--${glass.tone}`] : []"
-    :style="style"
+    :class="{ 'menubar--clear': ink }"
     @pointerdown="closeFlyoutAndHiddenIcons"
   >
-    <PaneMenuButton />
-    <div class="menubar__status">
+    <PaneMenuButton :class="inkClasses(ink?.left)" />
+    <div class="menubar__status" :class="inkClasses(ink?.right)">
       <component :is="WIDGETS[widget]" v-for="widget in widgets" :key="widget" />
       <MenuClock />
     </div>
+    <template v-if="ink">
+      <div class="shade shade--left" :class="inkClasses(ink.left)" />
+      <div class="shade shade--right" :class="inkClasses(ink.right)" />
+    </template>
   </header>
 </template>
 
@@ -58,42 +66,56 @@ const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.u
   border-bottom: 1px solid var(--glass-border);
 }
 
-/* The wallpaper behind the bar, already blurred by Rust, with the tint on top. The filter runs
-   once on a still image. */
-.menubar--glass {
+.menubar--clear {
   isolation: isolate;
   background: none;
+  border-bottom-color: transparent;
 }
 
-.menubar--glass::before,
-.menubar--glass::after {
-  content: '';
-  position: absolute;
-  /* Down to the bottom border, which would otherwise show the sharp wallpaper. */
-  inset: 0 0 -1px;
-  z-index: -1;
-}
-
-.menubar--glass::before {
-  background: var(--backdrop) center / 100% 100% no-repeat;
-  filter: saturate(var(--glass-saturation));
-}
-
-/* On glass the colours follow the wallpaper behind the bar, not the Windows theme. */
-.menubar--light {
+/* The colours follow the wallpaper behind each end of the bar, not the Windows theme. */
+.ink--light {
+  --shade: var(--bar-light-shade);
+  --shadow: var(--bar-light-shadow);
   color: var(--glass-light-text);
 }
 
-.menubar--light::after {
-  background: var(--glass-light-tint);
-}
-
-.menubar--dark {
+.ink--dark {
+  --shade: var(--bar-dark-shade);
+  --shadow: var(--bar-dark-shadow);
   color: var(--glass-dark-text);
 }
 
-.menubar--dark::after {
-  background: var(--glass-dark-tint);
+.ink--dark.ink--weak {
+  --shade: var(--bar-dark-shade-weak);
+}
+
+.ink--weak:not(.shade) {
+  filter: var(--shadow);
+}
+
+.shade {
+  position: absolute;
+  inset: 0 0 -1px;
+  z-index: -1;
+  background: var(--shade);
+  pointer-events: none;
+}
+
+/* Each end has its own shade, and they cross over where the bar has no text. */
+.shade--left {
+  mask-image: linear-gradient(
+    to right,
+    #000 var(--bar-ink-left),
+    transparent calc(100% - var(--bar-ink-right))
+  );
+}
+
+.shade--right {
+  mask-image: linear-gradient(
+    to left,
+    #000 var(--bar-ink-right),
+    transparent calc(100% - var(--bar-ink-left))
+  );
 }
 
 .menubar__status {
