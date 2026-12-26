@@ -4,14 +4,14 @@
 
 use std::cell::{Cell, RefCell};
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, KillTimer, LWA_ALPHA, RegisterClassW,
-    SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, SetTimer, ShowWindow, WM_CLOSE, WM_MOUSEMOVE,
-    WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, KillTimer, LWA_ALPHA,
+    RegisterClassW, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, SetTimer, ShowWindow, WM_CLOSE,
+    WM_MOUSEMOVE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::w;
 
@@ -37,6 +37,9 @@ thread_local! {
     static ON_CLOSE: Cell<Option<fn()>> = const { Cell::new(None) };
     static REGISTERED: Cell<bool> = const { Cell::new(false) };
     static DWELLING: Cell<isize> = const { Cell::new(0) };
+    /// The strip that appeared under the mouse. It calls nothing until the mouse leaves it: the
+    /// mouse was there for something else, such as the dock that has just left that monitor.
+    static APPEARED_UNDER_MOUSE: Cell<isize> = const { Cell::new(0) };
 }
 
 /// Calls `on_reached` with the monitor whose bottom edge the mouse has rested against, and
@@ -131,13 +134,28 @@ fn create(monitor: RECT) -> Option<HWND> {
         let _ = unsafe { DestroyWindow(window) };
         return None;
     }
+    if mouse_position().is_some_and(|mouse| contains(strip, mouse)) {
+        APPEARED_UNDER_MOUSE.set(window.0 as isize);
+    }
     let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
     Some(window)
 }
 
+fn mouse_position() -> Option<POINT> {
+    let mut mouse = POINT::default();
+    unsafe { GetCursorPos(&mut mouse) }.ok()?;
+    Some(mouse)
+}
+
+fn contains(rect: RECT, point: POINT) -> bool {
+    (rect.left..rect.right).contains(&point.x) && (rect.top..rect.bottom).contains(&point.y)
+}
+
 fn destroy(window: isize) {
-    if DWELLING.get() == window {
-        DWELLING.set(0);
+    for window_id in [&DWELLING, &APPEARED_UNDER_MOUSE] {
+        if window_id.get() == window {
+            window_id.set(0);
+        }
     }
     let _ = unsafe { DestroyWindow(HWND(window as *mut _)) };
 }
@@ -160,12 +178,17 @@ unsafe extern "system" fn window_proc(
                     dwHoverTime: 0,
                 };
                 let _ = unsafe { TrackMouseEvent(&mut leave) };
-                unsafe { SetTimer(Some(window), DWELL_TIMER, DWELL_MS, None) };
+                if APPEARED_UNDER_MOUSE.get() != id {
+                    unsafe { SetTimer(Some(window), DWELL_TIMER, DWELL_MS, None) };
+                }
             }
             LRESULT(0)
         }
         WM_MOUSELEAVE => {
             stop_dwelling(window);
+            if APPEARED_UNDER_MOUSE.get() == id {
+                APPEARED_UNDER_MOUSE.set(0);
+            }
             LRESULT(0)
         }
         // `taskkill` closes a program by sending this to its windows, and the topmost ones are
@@ -220,5 +243,19 @@ mod tests {
             (strip.left, strip.top, strip.right, strip.bottom),
             (-1920, 1078, 0, 1080)
         );
+    }
+
+    #[test]
+    fn a_strip_contains_the_last_row_of_its_monitor_and_nothing_of_the_next() {
+        let strip = RECT {
+            left: -1920,
+            top: 1078,
+            right: 0,
+            bottom: 1080,
+        };
+
+        assert!(contains(strip, POINT { x: -960, y: 1079 }));
+        assert!(!contains(strip, POINT { x: -960, y: 1077 }));
+        assert!(!contains(strip, POINT { x: 0, y: 1079 }));
     }
 }
