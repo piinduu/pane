@@ -376,7 +376,9 @@ fn on_fullscreen_changed() {
 
     for (label, window) in app.webview_windows() {
         // The flyout closes as soon as it loses focus, and must not come back on its own.
-        if label == flyout::LABEL || (label == dock::LABEL && dock::is_suspended()) {
+        if label == flyout::LABEL
+            || (label == dock::LABEL && (dock::is_suspended() || !dock::is_placed()))
+        {
             continue;
         }
         let Ok(hwnd) = window.hwnd() else {

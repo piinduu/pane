@@ -101,9 +101,7 @@ pub fn resize(app: &AppHandle, width: f64, height: f64) {
         return;
     }
     LAID_OUT.set(Some((width, height)));
-    place(app);
-    // A new size covers another part of the wallpaper.
-    backdrop::refresh_dock(app);
+    place_and_repaint(app);
 }
 
 pub fn hold() {
@@ -114,8 +112,24 @@ pub fn release(app: &AppHandle) {
     if !HELD.replace(false) || LAID_OUT.get().is_none() {
         return;
     }
+    place_and_repaint(app);
+}
+
+fn place_and_repaint(app: &AppHandle) {
+    let was_placed = is_placed();
     place(app);
+    // A new size covers another part of the wallpaper.
     backdrop::refresh_dock(app);
+    // Until now it was left showing even under a fullscreen app.
+    if !was_placed && is_placed() {
+        super::on_fullscreen_changed();
+    }
+}
+
+/// Whether the dock has got its first place. Before that its page must not be hidden, or it never
+/// measures the dock.
+pub fn is_placed() -> bool {
+    PLACED_ON.get().is_some()
 }
 
 /// Puts the dock at the bottom of its monitor, at that monitor's scale, and keeps its icons sharp
