@@ -1,6 +1,7 @@
 //! Windows' own taskbars, hidden while Pane runs so that the dock takes their place. They are set
 //! to hide themselves, which frees their strip of the screen, and their windows are hidden too, so
-//! they do not slide up at the screen edge. The user's setting is saved to a file before it
+//! they do not slide up at the screen edge. Explorer shows them again whenever it lays the screen
+//! out, so they are made transparent as well. The user's setting is saved to a file before it
 //! changes, and put back when Pane exits and again when it starts, in case the last run did not
 //! get to exit cleanly.
 
@@ -10,7 +11,7 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, HWND, LPARAM};
+use windows::Win32::Foundation::{COLORREF, ERROR_FILE_NOT_FOUND, HWND, LPARAM};
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_BINARY, RRF_RT_REG_BINARY, RegGetValueW, RegSetKeyValueW,
 };
@@ -20,7 +21,9 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, FindWindowExW, FindWindowW,
-    IsWindowVisible, OBJID_WINDOW, SW_HIDE, SW_SHOWNA, ShowWindowAsync, WINEVENT_OUTOFCONTEXT,
+    GWL_EXSTYLE, GetWindowLongPtrW, IsWindowVisible, LWA_ALPHA, OBJID_WINDOW, SW_HIDE, SW_SHOWNA,
+    SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindowAsync, WINEVENT_OUTOFCONTEXT,
+    WS_EX_LAYERED,
 };
 use windows::core::{PCWSTR, w};
 
@@ -199,6 +202,7 @@ fn hide_taskbars(dir: &Path, explorer_process: u32, shown_before: &[isize]) {
         unwatch();
         return;
     }
+    taskbars().into_iter().for_each(make_transparent);
     for taskbar in shown {
         hide_async(taskbar);
     }
@@ -217,10 +221,10 @@ fn show_taskbars(dir: &Path) {
     }
     // A taskbar missing now is created shown by Explorer, so the marker has done its job.
     for taskbar in taskbars() {
-        if !is_shown(taskbar) {
-            unsafe {
-                let _ = ShowWindowAsync(taskbar, SW_SHOWNA);
-            }
+        make_opaque(taskbar);
+        // Even one that is shown: a hide may still be on its way to Explorer, and this comes after it.
+        unsafe {
+            let _ = ShowWindowAsync(taskbar, SW_SHOWNA);
         }
     }
     if let Err(error) = fs::remove_file(&marker) {
@@ -273,9 +277,45 @@ unsafe extern "system" fn on_event(
         return;
     }
     if event == EVENT_OBJECT_SHOW {
+        make_transparent(window);
         hide_async(window);
     } else if !hidden_icons::in_use() {
         app_windows::take_focus_from(window);
+    }
+}
+
+// While Explorer lays the screen out, as when a game takes or leaves it, it shows its taskbars many
+// times and takes up to half a second to answer a hide. A transparent one is not seen meanwhile.
+fn make_transparent(taskbar: HWND) {
+    let style = extended_style(taskbar);
+    if style & WS_EX_LAYERED.0 != 0 {
+        return;
+    }
+    set_extended_style(taskbar, style | WS_EX_LAYERED.0);
+    set_opacity(taskbar, 0);
+}
+
+fn make_opaque(taskbar: HWND) {
+    let style = extended_style(taskbar);
+    if style & WS_EX_LAYERED.0 == 0 {
+        return;
+    }
+    set_opacity(taskbar, u8::MAX);
+    set_extended_style(taskbar, style & !WS_EX_LAYERED.0);
+}
+
+fn extended_style(window: HWND) -> u32 {
+    unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 }
+}
+
+fn set_extended_style(window: HWND, style: u32) {
+    unsafe { SetWindowLongPtrW(window, GWL_EXSTYLE, style as isize) };
+}
+
+fn set_opacity(taskbar: HWND, opacity: u8) {
+    let set = unsafe { SetLayeredWindowAttributes(taskbar, COLORREF(0), opacity, LWA_ALPHA) };
+    if let Err(error) = set {
+        log_error!("the opacity of a taskbar could not be changed: {error}");
     }
 }
 
