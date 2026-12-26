@@ -118,7 +118,7 @@ pub fn release(app: &AppHandle) {
 fn place_and_repaint(app: &AppHandle) {
     let was_placed = is_placed();
     place(app);
-    // A new size covers another part of the wallpaper.
+    // A new size or place covers another part of the wallpaper.
     backdrop::refresh_dock(app);
     // Until now it was left showing even under a fullscreen app.
     if !was_placed && is_placed() {

@@ -84,7 +84,7 @@ pub fn refresh() -> Vec<HMONITOR> {
     let foreground = unsafe { GetForegroundWindow() };
 
     APPS.with_borrow_mut(|apps| {
-        forget(apps, |app| filled_monitor(app.window) != Some(app.monitor));
+        forget(apps, |app| !still_covers(app));
 
         if foreground.is_invalid() || is_shell_ui(foreground) {
             return monitors(apps);
@@ -170,13 +170,26 @@ unsafe extern "system" fn on_event(
     }
 }
 
-fn filled_monitor(window: HWND) -> Option<HMONITOR> {
+// Some games get a title bar when they lose the focus, and then look like a maximized window with a
+// frame, although they still fill the monitor. Only the foreground window is held to `fills`.
+fn still_covers(app: &FullscreenApp) -> bool {
+    let mut rect = RECT::default();
+    is_on_screen(app.window)
+        && unsafe { GetWindowRect(app.window, &mut rect) }.is_ok()
+        && monitor::rect(app.monitor).is_some_and(|bounds| covers(rect, bounds))
+}
+
+fn is_on_screen(window: HWND) -> bool {
     let shown = unsafe {
         IsWindow(Some(window)).as_bool()
             && IsWindowVisible(window).as_bool()
             && !IsIconic(window).as_bool()
     };
-    if !shown || is_cloaked(window) || is_shell_ui(window) {
+    shown && !is_cloaked(window)
+}
+
+fn filled_monitor(window: HWND) -> Option<HMONITOR> {
+    if !is_on_screen(window) || is_shell_ui(window) {
         return None;
     }
     let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
@@ -220,11 +233,12 @@ fn is_shell_ui(window: HWND) -> bool {
 
 // Matched by window and not by process: File Explorer windows run in the shell's explorer.exe,
 // while Start, Search and notifications run in their own hosts. The taskbars, Task View, Alt+Tab,
-// Quick Settings and widgets are tool windows; Start, Search and notifications are topmost
+// Quick Settings and widgets are tool windows; ForegroundStaging is an empty window that takes the
+// foreground for a moment during Alt+Tab; Start, Search and notifications are topmost
 // CoreWindows, unlike the CoreWindow of a regular Store app.
 fn is_shell_surface(class: &str, ex_style: u32) -> bool {
     ex_style & WS_EX_TOOLWINDOW.0 != 0
-        || matches!(class, "Progman" | "WorkerW")
+        || matches!(class, "Progman" | "WorkerW" | "ForegroundStaging")
         || (class == "Windows.UI.Core.CoreWindow" && ex_style & WS_EX_TOPMOST.0 != 0)
 }
 
@@ -309,6 +323,11 @@ mod tests {
             "XamlExplorerHostIslandWindow",
             WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0
         ));
+    }
+
+    #[test]
+    fn the_window_alt_tab_passes_through_is_shell_ui() {
+        assert!(is_shell_surface("ForegroundStaging", 0));
     }
 
     #[test]
