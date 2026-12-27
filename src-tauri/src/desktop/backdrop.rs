@@ -47,9 +47,11 @@ struct Stored {
     /// The newest paint started for each surface. Only that one may store its result: an older one
     /// was for a size or a wallpaper that is gone.
     newest: HashMap<String, u64>,
-    /// The wallpaper of the newest paint, with that paint's number, so that the flyout's panel can
-    /// be painted at once wherever it opens. Reading the wallpaper is what takes long.
+    /// The wallpaper of the newest paint, with that paint's number, so that a surface that moves or
+    /// opens can be painted at once. Reading the wallpaper is what takes long.
     wallpaper: Option<(u64, Arc<Desktop>)>,
+    /// The newest paint that set out to read the wallpaper, whether or not it has finished.
+    reading: u64,
 }
 
 struct Kept {
@@ -111,40 +113,47 @@ pub fn refresh(app: &AppHandle) {
     repaint(app, surfaces);
 }
 
-/// Paints only the dock's backdrop again, for a change that moves nothing else.
+/// Paints only the dock's backdrop, for a change that moves nothing else.
 pub fn refresh_dock(app: &AppHandle) {
-    repaint(app, dock(app).into_iter().collect());
+    if let Some(dock) = dock(app) {
+        paint_where_it_is(app, dock);
+    }
 }
 
-/// Paints the backdrop of the flyout's panel where it is now, unless it already has that one. It
-/// can have windows behind it, so this is not glass, but it takes the tone of the wallpaper as
-/// the bar above it does. With the wallpaper already read, it is painted before this returns.
+/// Paints only the backdrop of the flyout's panel. It can have windows behind it, so this is not
+/// glass, but it takes the tone of the wallpaper as the bar above it does.
 pub fn refresh_flyout(app: &AppHandle) {
-    let Some(panel) = flyout_panel(app) else {
-        return;
-    };
+    if let Some(panel) = flyout_panel(app) {
+        paint_where_it_is(app, panel);
+    }
+}
+
+/// Paints `surface` unless it already has the backdrop of that place. With the wallpaper already
+/// read, it is painted before this returns.
+fn paint_where_it_is(app: &AppHandle, surface: Surface) {
     let backdrops = app.state::<Backdrops>();
     let mut stored = backdrops.lock();
     let current = stored.wallpaper.as_ref().map(|(paint, _)| *paint);
-    let kept = stored.paints.get(&panel.label);
-    if kept.is_some_and(|kept| kept.rect == panel.rect && Some(kept.wallpaper) == current) {
+    let kept = stored.paints.get(&surface.label);
+    if kept.is_some_and(|kept| kept.rect == surface.rect && Some(kept.wallpaper) == current) {
         return;
     }
     // A paint that reads the wallpaper again may be on its way, and has the newer one.
-    let newest = stored.newest.get(&panel.label).copied().unwrap_or(0);
-    let Some((paint, desktop)) = stored
+    let reading = stored.reading;
+    let Some((wallpaper, desktop)) = stored
         .wallpaper
         .clone()
-        .filter(|(paint, _)| newest <= *paint)
+        .filter(|(paint, _)| reading <= *paint)
     else {
         drop(stored);
-        repaint(app, vec![panel]);
+        repaint(app, vec![surface]);
         return;
     };
-    stored.newest.insert(panel.label.clone(), paint);
+    let paint = next_paint();
+    stored.newest.insert(surface.label.clone(), paint);
     drop(stored);
-    let painted = render(std::slice::from_ref(&panel), &desktop);
-    publish(app, paint, painted);
+    let painted = render(std::slice::from_ref(&surface), &desktop);
+    publish(app, paint, wallpaper, painted);
 }
 
 /// Decoding a large wallpaper takes long enough to stall the windows, so it runs on its own
@@ -153,10 +162,11 @@ fn repaint(app: &AppHandle, surfaces: Vec<Surface>) {
     if surfaces.is_empty() {
         return;
     }
-    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let generation = next_paint();
     {
         let backdrops = app.state::<Backdrops>();
         let mut stored = backdrops.lock();
+        stored.reading = stored.reading.max(generation);
         for surface in &surfaces {
             stored.newest.insert(surface.label.clone(), generation);
         }
@@ -186,11 +196,15 @@ fn repaint(app: &AppHandle, surfaces: Vec<Surface>) {
                         .collect()
                 }
             };
-            publish(&app, generation, painted);
+            publish(&app, generation, generation, painted);
         });
     if let Err(error) = spawned {
         log_error!("the backdrop thread could not start: {error}");
     }
+}
+
+fn next_paint() -> u64 {
+    GENERATION.fetch_add(1, Ordering::SeqCst) + 1
 }
 
 fn read() -> windows::core::Result<Arc<Desktop>> {
@@ -297,7 +311,8 @@ struct Painted {
     paint: Option<Paint>,
 }
 
-fn publish(app: &AppHandle, generation: u64, painted: Vec<Painted>) {
+/// `wallpaper` is the paint that read the one these show.
+fn publish(app: &AppHandle, generation: u64, wallpaper: u64, painted: Vec<Painted>) {
     // Checked under the lock, so an older paint can never store after a newer one.
     let backdrops = app.state::<Backdrops>();
     let mut stored = backdrops.lock();
@@ -318,7 +333,7 @@ fn publish(app: &AppHandle, generation: u64, painted: Vec<Painted>) {
             Some(paint) => {
                 let kept = Kept {
                     rect,
-                    wallpaper: generation,
+                    wallpaper,
                     paint,
                 };
                 stored.paints.insert(label, kept);
