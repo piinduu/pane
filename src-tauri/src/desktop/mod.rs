@@ -2,6 +2,7 @@ mod appbar;
 mod backdrop;
 mod display;
 pub mod dock;
+mod fade;
 pub mod flyout;
 mod fullscreen;
 pub mod hidden_icons;

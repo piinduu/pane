@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import type { PreviewPlace } from '@/bindings/PreviewPlace'
 import type { WindowPreview } from '@/bindings/WindowPreview'
 import { useElementSize, type Size } from '@/composables/useElementSize'
 import {
+  centredWithin,
   closeWindow,
   fitWithin,
   focusWindow,
-  hidePreviews,
   listPreviews,
   PREVIEW_ROOM,
   showPreviews,
+  type PreviewSpot,
 } from './previews'
 
 const props = defineProps<{
@@ -20,15 +21,19 @@ const props = defineProps<{
   name: string
   icon: string | null
   tone: 'light' | 'dark' | null
-  /** CSS pixels from the left of the dock. */
-  left: number
+  /** Where to lay them out, once known. */
+  spot: PreviewSpot | null
+  /** Whether the mouse is on this app. If not, they only stay until those of another are ready. */
+  current: boolean
   /** Whether the window shows the previews where they are laid out. */
   ready: boolean
 }>()
 
 const emit = defineEmits<{
-  /** The size the previews take, or `null` once the app has no window left. */
-  size: [size: Size | null]
+  /** The previews are laid out, for the first time or anew. */
+  placed: []
+  /** There is nothing to show: no window is left, or they could not be read. */
+  empty: []
   /** A window was brought to the front, so the previews are no longer needed. */
   done: []
 }>()
@@ -49,24 +54,54 @@ function fitting(list: WindowPreview[]): WindowPreview[] {
 
 // Only the reply to the latest request counts: an older one is about windows that have changed.
 let latestRequest = 0
+function ignoreReplies() {
+  latestRequest++
+}
+let listed = false
 function read() {
   const request = ++latestRequest
   listPreviews(props.id)
     .then((list) => {
-      if (request === latestRequest) {
-        previews.value = fitting(list)
+      if (request !== latestRequest) {
+        return
+      }
+      listed = true
+      previews.value = fitting(list)
+      if (list.length === 0) {
+        emit('empty')
       }
     })
     .catch((error: unknown) => {
       console.error(`the windows of ${props.id} could not be read:`, error)
+      if (request === latestRequest) {
+        emit('empty')
+      }
     })
 }
-read()
+// Rust only shows, raises and closes windows of the app it was asked about last, so an app the mouse
+// comes back to has to be listed again before anything else.
+watch(
+  () => props.current,
+  (current) => {
+    listed = false
+    if (current) {
+      read()
+    } else {
+      ignoreReplies()
+    }
+  },
+  { immediate: true },
+)
+function readAgain() {
+  if (props.current) {
+    read()
+  }
+}
 
 let unlisten: (() => void) | undefined
 let unmounted = false
 void getCurrentWebviewWindow()
-  .listen('dock-windows-changed', read)
+  .listen('dock-windows-changed', readAgain)
   .then((stop) => {
     if (unmounted) {
       stop()
@@ -77,13 +112,22 @@ void getCurrentWebviewWindow()
 
 const root = useTemplateRef<HTMLElement>('root')
 const size = useElementSize(root)
-watch([size, previews], ([size, previews]) => {
-  if (previews?.length === 0) {
-    emit('size', null)
-  } else if (size) {
-    emit('size', size)
-  }
-})
+
+// Centred over its icon but kept on the screen, which the window spans.
+const left = computed(() =>
+  size.value && props.spot
+    ? centredWithin(props.spot.centre, size.value.width, props.spot.min, props.spot.max)
+    : null,
+)
+watch(
+  [left, size, root],
+  () => {
+    if (left.value !== null) {
+      emit('placed')
+    }
+  },
+  { flush: 'post' },
+)
 
 function thumbnailSize(preview: WindowPreview): Size {
   return fitWithin({ width: preview.width, height: preview.height }, BOX)
@@ -97,10 +141,9 @@ function onResize() {
 onMounted(() => window.addEventListener('resize', onResize))
 
 watch(
-  [() => props.ready, () => props.left, previews, size, viewport],
+  [() => props.ready, left, previews, size, viewport],
   () => {
-    if (!props.ready || !previews.value || !root.value) {
-      hidePreviews()
+    if (!props.ready || !listed || !previews.value || !root.value) {
       return
     }
     const places: PreviewPlace[] = []
@@ -120,7 +163,6 @@ onUnmounted(() => {
   unmounted = true
   unlisten?.()
   window.removeEventListener('resize', onResize)
-  hidePreviews()
 })
 
 function focus(preview: WindowPreview) {
@@ -134,9 +176,12 @@ function focus(preview: WindowPreview) {
     v-if="previews?.length"
     ref="root"
     class="previews"
-    :class="[tone && `previews--${tone}`, { 'previews--ready': ready }]"
+    :class="[
+      tone && `previews--${tone}`,
+      { 'previews--placed': left !== null, 'previews--ready': ready },
+    ]"
     :style="{
-      left: `${left}px`,
+      left: `${left ?? 0}px`,
       '--box-width': `${BOX.width}px`,
       '--box-height': `${BOX.height}px`,
       '--card-width': `${CARD_WIDTH}px`,
@@ -190,23 +235,13 @@ function focus(preview: WindowPreview) {
     inset 0 0 0 1px var(--glass-border),
     var(--dock-label-shadow);
   visibility: hidden;
+  opacity: 0;
+  transition: opacity var(--dock-fade) var(--motion-ease);
 }
 
 .previews--ready {
   visibility: visible;
-  animation: previews-fade-in var(--dock-fade) ease-out;
-}
-
-@keyframes previews-fade-in {
-  from {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .previews--ready {
-    animation: none;
-  }
+  opacity: 1;
 }
 
 .previews--light {

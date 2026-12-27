@@ -102,7 +102,8 @@ pub async fn app_previews(
     id: String,
 ) -> Result<Vec<WindowPreview>, String> {
     only_dock(&window)?;
-    tauri::async_runtime::spawn_blocking(move || previews::list(&app, &id))
+    let request = previews::next_request();
+    tauri::async_runtime::spawn_blocking(move || previews::list(&app, &id, request))
         .await
         .map_err(|error| error.to_string())
 }
@@ -119,9 +120,13 @@ pub fn show_previews(
 }
 
 #[tauri::command]
-pub fn hide_previews(window: WebviewWindow) -> Result<(), String> {
+pub fn hide_previews(app: AppHandle, window: WebviewWindow, fade: bool) -> Result<(), String> {
     only_dock(&window)?;
-    previews::hide();
+    if fade {
+        previews::fade_out(&app);
+    } else {
+        previews::hide();
+    }
     Ok(())
 }
 

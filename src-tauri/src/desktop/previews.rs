@@ -4,8 +4,8 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -13,11 +13,12 @@ use ts_rs::TS;
 use windows::Win32::Foundation::{HWND, RECT, SIZE};
 use windows::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE,
-    DWM_TNP_VISIBLE, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail,
-    DwmUpdateThumbnailProperties,
+    DWM_TNP_VISIBLE, DwmFlush, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail,
+    DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic};
+use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic, IsWindow};
 
+use super::fade::{FADE, Fade};
 use crate::services::app_windows;
 use crate::services::apps::AppsWatch;
 use crate::services::com::Com;
@@ -26,14 +27,18 @@ use crate::services::window::{title, visible_rect, visible_size};
 type WindowHandle = isize;
 type Thumbnail = isize;
 
-/// How long a new preview takes to fade in, as the page's cards do (`--dock-fade`), in steps.
-const FADE: Duration = Duration::from_millis(120);
-const FADE_STEPS: u8 = 8;
+const FALLBACK_FRAME: Duration = Duration::from_millis(16);
 
 #[derive(Clone, Copy)]
 struct Drawn {
     thumbnail: Thumbnail,
-    opacity: u8,
+    fade: Fade,
+}
+
+impl Drawn {
+    fn is_leaving(self) -> bool {
+        self.fade.to == 0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -60,68 +65,113 @@ pub struct PreviewPlace {
     pub height: f64,
 }
 
+struct Listed {
+    request: u64,
+    windows: Vec<WindowHandle>,
+}
+
 /// The windows the dock was last given, the only ones it may show, bring up or close. A handle
 /// that outlives its window can come back for another one.
-static LISTED: Mutex<Vec<WindowHandle>> = Mutex::new(Vec::new());
+static LISTED: Mutex<Listed> = Mutex::new(Listed {
+    request: 0,
+    windows: Vec::new(),
+});
+static REQUESTS: AtomicU64 = AtomicU64::new(0);
 
 // DWM ties a thumbnail to the thread that made it, and the dock's commands run on the main thread.
 thread_local! {
     static SHOWN: RefCell<HashMap<WindowHandle, Drawn>> = RefCell::new(HashMap::new());
 }
 
-/// The fade running now: one that sees another start stops.
+/// The run of fades going on now: one that sees another start stops.
 static FADING: AtomicU64 = AtomicU64::new(0);
+
+/// The turn of a `list`, taken when the page asks: two run at once as the mouse goes from one app to
+/// the next, and the one asked for last counts even if it ends first.
+pub fn next_request() -> u64 {
+    REQUESTS.fetch_add(1, Ordering::Relaxed) + 1
+}
 
 /// The windows of the dock app `id`, the one used last first. Reads every window, so it must not
 /// run on the main thread.
-pub fn list(app: &AppHandle, id: &str) -> Vec<WindowPreview> {
+pub fn list(app: &AppHandle, id: &str, request: u64) -> Vec<WindowPreview> {
     let _com = Com::init();
     let handles = app
         .try_state::<AppsWatch>()
         .map(|apps| apps.windows(id))
         .unwrap_or_default();
-    *LISTED.lock().unwrap_or_else(PoisonError::into_inner) = handles.clone();
+    listed().take_newer(request, &handles);
     handles.into_iter().filter_map(preview).collect()
 }
 
-/// Draws each window at its place in the dock's window, and stops drawing any other. New ones
-/// `fade` in.
+impl Listed {
+    fn take_newer(&mut self, request: u64, windows: &[WindowHandle]) {
+        if request > self.request {
+            self.request = request;
+            self.windows = windows.to_vec();
+        }
+    }
+}
+
+fn listed() -> MutexGuard<'static, Listed> {
+    LISTED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Draws each window at its place in the dock's window, and stops drawing any other. With `fade`,
+/// new ones fade in, and those of another app fade out meanwhile.
 pub fn show(dock: &WebviewWindow, places: &[PreviewPlace], fade: bool) -> tauri::Result<()> {
     let destination = dock.hwnd()?;
     let scale = dock.scale_factor()?;
+    let now = Instant::now();
     let wanted: HashMap<WindowHandle, &PreviewPlace> = places
         .iter()
         .filter(|place| is_valid(place) && is_listed(place.window))
         .map(|place| (place.window, place))
         .collect();
-    let opacity = if fade { 0 } else { u8::MAX };
+    let new = Fade {
+        from: if fade { 0 } else { u8::MAX },
+        to: u8::MAX,
+        started: now,
+    };
     let fading = SHOWN.with_borrow_mut(|shown| {
+        // When a window of the same app goes, the ones after it take its place at once.
+        let same_app = shown
+            .iter()
+            .any(|(window, drawn)| !drawn.is_leaving() && wanted.contains_key(window));
         shown.retain(|window, drawn| {
-            let kept = wanted.contains_key(window);
-            if !kept {
+            let fades_out = fade && (drawn.is_leaving() || !same_app);
+            if wanted.contains_key(window) {
+                drawn.fade = drawn.fade.towards(u8::MAX, now);
+            } else if fades_out {
+                drawn.fade = drawn.fade.towards(0, now);
+            } else {
                 unregister(drawn.thumbnail);
+                return false;
             }
-            kept
+            true
         });
         for (&window, place) in &wanted {
             let drawn = match shown.get(&window) {
                 Some(&drawn) => drawn,
                 None => match unsafe { DwmRegisterThumbnail(destination, hwnd(window)) } {
-                    Ok(thumbnail) => *shown.entry(window).or_insert(Drawn { thumbnail, opacity }),
+                    Ok(thumbnail) => *shown.entry(window).or_insert(Drawn {
+                        thumbnail,
+                        fade: new,
+                    }),
                     Err(error) => {
                         log_error!("a window preview could not be made: {error}");
                         continue;
                     }
                 },
             };
-            if let Err(error) = place_thumbnail(drawn, window, place, scale) {
+            if let Err(error) = place_thumbnail(drawn, window, place, scale, now) {
                 log_error!("a window preview could not be placed: {error}");
             }
         }
-        shown.values().any(|drawn| drawn.opacity < u8::MAX)
+        shown.values().any(|drawn| !drawn.fade.is_over(now))
     });
     if fading {
-        fade_in(dock.app_handle().clone());
+        run_fades(dock.app_handle().clone());
     }
     Ok(())
 }
@@ -134,43 +184,62 @@ pub fn hide() {
         .for_each(|drawn| unregister(drawn.thumbnail));
 }
 
-/// Raises every preview still fading in, a step at a time, on the main thread that owns them.
-fn fade_in(app: AppHandle) {
+pub fn fade_out(app: &AppHandle) {
+    let now = Instant::now();
+    let fading = SHOWN.with_borrow_mut(|shown| {
+        for drawn in shown.values_mut() {
+            drawn.fade = drawn.fade.towards(0, now);
+        }
+        !shown.is_empty()
+    });
+    if fading {
+        run_fades(app.clone());
+    }
+}
+
+/// Runs every fade to its end, once per frame of the desktop, on the main thread that owns the
+/// thumbnails.
+fn run_fades(app: AppHandle) {
     let run = FADING.fetch_add(1, Ordering::Relaxed) + 1;
+    let started = Instant::now();
     std::thread::spawn(move || {
-        for step in 1..=FADE_STEPS {
-            std::thread::sleep(FADE / u32::from(FADE_STEPS));
-            if FADING.load(Ordering::Relaxed) != run {
-                return;
+        loop {
+            // Without the wait for a frame this would spin.
+            if unsafe { DwmFlush() }.is_err() {
+                std::thread::sleep(FALLBACK_FRAME);
             }
-            let opacity = (u32::from(u8::MAX) * u32::from(step) / u32::from(FADE_STEPS)) as u8;
-            let raised = app.run_on_main_thread(move || raise(run, opacity));
-            if raised.is_err() {
+            let is_last = started.elapsed() >= FADE;
+            if FADING.load(Ordering::Relaxed) != run
+                || app.run_on_main_thread(draw_fades).is_err()
+                || is_last
+            {
                 return;
             }
         }
     });
 }
 
-fn raise(run: u64, opacity: u8) {
-    // A step queued before a newer fade or a hide started.
-    if FADING.load(Ordering::Relaxed) != run {
-        return;
-    }
+fn draw_fades() {
+    let now = Instant::now();
     SHOWN.with_borrow_mut(|shown| {
-        for drawn in shown.values_mut().filter(|drawn| drawn.opacity < opacity) {
-            drawn.opacity = opacity;
+        shown.retain(|&window, drawn| {
+            let is_gone = drawn.is_leaving() && drawn.fade.is_over(now);
+            if is_gone || !is_window(window) {
+                unregister(drawn.thumbnail);
+                return false;
+            }
             let properties = DWM_THUMBNAIL_PROPERTIES {
                 dwFlags: DWM_TNP_OPACITY,
-                opacity,
+                opacity: drawn.fade.opacity(now),
                 ..Default::default()
             };
             if let Err(error) =
                 unsafe { DwmUpdateThumbnailProperties(drawn.thumbnail, &properties) }
             {
-                log_error!("a window preview could not fade in: {error}");
+                log_error!("a window preview could not fade: {error}");
             }
-        }
+            true
+        });
     });
 }
 
@@ -187,11 +256,7 @@ pub fn close(handle: WindowHandle) {
 }
 
 fn is_listed(handle: WindowHandle) -> bool {
-    LISTED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .contains(&handle)
-        && app_windows::is_app_window_handle(handle)
+    listed().windows.contains(&handle) && app_windows::is_app_window_handle(handle)
 }
 
 // A place the page could not have measured would make a rect inside out or past any screen.
@@ -220,13 +285,14 @@ fn place_thumbnail(
     window: WindowHandle,
     place: &PreviewPlace,
     scale: f64,
+    now: Instant,
 ) -> windows::core::Result<()> {
     let thumbnail = drawn.thumbnail;
     let mut properties = DWM_THUMBNAIL_PROPERTIES {
         dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY,
         rcDestination: destination(place, scale),
         fVisible: true.into(),
-        opacity: drawn.opacity,
+        opacity: drawn.fade.opacity(now),
         ..Default::default()
     };
     // Without it the preview has a transparent margin where the invisible resize borders are.
@@ -276,6 +342,10 @@ fn unregister(thumbnail: Thumbnail) {
     if let Err(error) = unsafe { DwmUnregisterThumbnail(thumbnail) } {
         log_error!("a window preview could not be removed: {error}");
     }
+}
+
+fn is_window(handle: WindowHandle) -> bool {
+    unsafe { IsWindow(Some(hwnd(handle))) }.as_bool()
 }
 
 fn hwnd(handle: WindowHandle) -> HWND {
@@ -329,6 +399,19 @@ mod tests {
         let drawn = SIZE { cx: 676, cy: 471 };
 
         assert_eq!(sides(within(OUTER, INNER, drawn)), (5, 0, 671, 466));
+    }
+
+    #[test]
+    fn a_list_asked_for_before_does_not_replace_a_newer_one() {
+        let mut listed = Listed {
+            request: 0,
+            windows: Vec::new(),
+        };
+
+        listed.take_newer(2, &[20]);
+        listed.take_newer(1, &[10]);
+
+        assert_eq!(listed.windows, [20]);
     }
 
     #[test]

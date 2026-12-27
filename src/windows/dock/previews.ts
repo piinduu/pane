@@ -1,11 +1,20 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { PreviewPlace } from '@/bindings/PreviewPlace'
 import type { WindowPreview } from '@/bindings/WindowPreview'
+import { reducedMotion } from '@/composables/reducedMotion'
 import type { Size } from '@/composables/useElementSize'
 
 /** Room the window shows around the previews for their shadow, also their least distance from
     the edges of the screen. */
 export const PREVIEW_ROOM = 16
+
+/** The icon to lay the previews over and the room there is for them, in CSS pixels from the left of
+    the dock. */
+export interface PreviewSpot {
+  centre: number
+  min: number
+  max: number
+}
 
 /** The largest size with the shape of `source` that fits in `box`. */
 export function fitWithin(source: Size, box: Size): Size {
@@ -32,19 +41,26 @@ let shown = false
 
 export function showPreviews(places: PreviewPlace[]): void {
   shown = true
-  const fade = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  invoke('show_previews', { places, fade }).catch((error: unknown) => {
+  invoke('show_previews', { places, fade: !reducedMotion() }).catch((error: unknown) => {
     console.error('the previews could not be shown:', error)
   })
 }
 
-/** Stops Windows drawing the previews. `always` also clears any left from before a reload. */
-export function hidePreviews(always = false): void {
-  if (!shown && !always) {
-    return
+/** Stops Windows drawing the previews, with the fade of the cards. */
+export function hidePreviews(): void {
+  if (shown) {
+    shown = false
+    stopDrawing(!reducedMotion())
   }
-  shown = false
-  invoke('hide_previews').catch((error: unknown) => {
+}
+
+/** Clears at once any preview Windows still draws from before a reload of the page. */
+export function clearPreviews(): void {
+  stopDrawing(false)
+}
+
+function stopDrawing(fade: boolean): void {
+  invoke('hide_previews', { fade }).catch((error: unknown) => {
     console.error('the previews could not be hidden:', error)
   })
 }
