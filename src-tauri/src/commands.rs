@@ -87,6 +87,14 @@ pub fn set_dock_size(app: AppHandle, window: WebviewWindow, width: f64, height: 
     }
 }
 
+/// The dock page has laid the dock out on the monitor it moved to.
+#[tauri::command]
+pub fn dock_arrived(app: AppHandle, window: WebviewWindow, run: u32) {
+    if window.label() == dock::LABEL {
+        dock::arrive(&app, run);
+    }
+}
+
 #[tauri::command]
 pub async fn app_previews(
     app: AppHandle,

@@ -3,6 +3,7 @@
 //! reserves its band of the screen, so maximised windows end above it.
 
 use std::cell::{Cell, RefCell};
+use std::time::Duration;
 
 use serde::Deserialize;
 use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize};
@@ -34,6 +35,10 @@ const USER_SIZE_MIN: f64 = 0.5;
 const USER_SIZE_MAX: f64 = 1.5;
 /// Tells the page how big to draw the dock, as a share of its full size.
 const SCALE_EVENT: &str = "dock-scale-changed";
+/// Tells the page that the dock is on another monitor, concealed until the page calls `arrive`.
+const MOVED_EVENT: &str = "dock-moved";
+/// The longest the dock stays concealed after moving, for a page that never answers.
+const ARRIVAL_WAIT: Duration = Duration::from_secs(1);
 
 /// Something the page shows past the dock, in CSS pixels from the top left of the window.
 #[derive(Clone, Copy, Debug, Deserialize, TS)]
@@ -58,6 +63,8 @@ thread_local! {
     static SUSPENDED: Cell<bool> = const { Cell::new(false) };
     /// Whether the dock waits for the Windows taskbar to go, or it would be placed above it and drop.
     static HELD: Cell<bool> = const { Cell::new(false) };
+    /// Counts the moves to another monitor. Only the last one can end with the dock in sight.
+    static MOVES: Cell<u32> = const { Cell::new(0) };
 }
 
 pub fn setup(app: &AppHandle, events: appbar::Events) {
@@ -129,7 +136,7 @@ pub fn is_placed() -> bool {
 }
 
 /// Puts the dock at the bottom of its monitor, at that monitor's scale, and keeps its icons sharp
-/// at that scale.
+/// at that scale. On another monitor it shows once the page has laid it out there.
 pub fn place(app: &AppHandle, reserve: Reserve) {
     let Some((width, height)) = LAID_OUT.get() else {
         return;
@@ -143,8 +150,12 @@ pub fn place(app: &AppHandle, reserve: Reserve) {
     let scale = monitor.scale_factor();
     let size = size_on(&monitor);
     let bounds = monitor::rect_of(&monitor);
+    let moves = PLACED_ON.get().is_some_and(|current| current != bounds);
     match window.hwnd() {
         Ok(hwnd) => {
+            if moves && let Err(error) = appbar::conceal(hwnd, true) {
+                log_error!("the dock could not be concealed: {error}");
+            }
             tell_size(app, size);
             let placed =
                 appbar::place(hwnd, bounds, placement(width, height, scale, size), reserve)
@@ -153,11 +164,42 @@ pub fn place(app: &AppHandle, reserve: Reserve) {
                 Ok(()) => PLACED_ON.set(Some(bounds)),
                 Err(error) => log_error!("the dock could not be placed: {error}"),
             }
+            if moves {
+                tell_moved(app);
+            }
         }
         Err(error) => log_error!("the dock could not be placed: {error}"),
     }
     if let Some(apps) = app.try_state::<AppsWatch>() {
         apps.set_icon_size(icon_pixels(scale, size));
+    }
+}
+
+fn tell_moved(app: &AppHandle) {
+    let run = MOVES.get().wrapping_add(1);
+    MOVES.set(run);
+    if let Err(error) = app.emit_to(LABEL, MOVED_EVENT, run) {
+        log_error!("the dock could not be told it moved: {error}");
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(ARRIVAL_WAIT);
+        let arrived = app.clone();
+        let _ = app.run_on_main_thread(move || arrive(&arrived, run));
+    });
+}
+
+/// Brings the dock into sight after its move number `run`, unless it has moved again since.
+pub fn arrive(app: &AppHandle, run: u32) {
+    if MOVES.get() != run {
+        return;
+    }
+    let shown = app
+        .get_webview_window(LABEL)
+        .and_then(|window| window.hwnd().ok())
+        .map_or(Ok(()), |hwnd| appbar::conceal(hwnd, false));
+    if let Err(error) = shown {
+        log_error!("the dock could not be brought into sight: {error}");
     }
 }
 

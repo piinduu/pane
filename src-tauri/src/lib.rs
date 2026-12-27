@@ -58,6 +58,7 @@ pub fn run() {
             commands::close_flyout_and_hidden_icons,
             commands::close_preview,
             commands::dock_apps,
+            commands::dock_arrived,
             commands::dock_scale,
             commands::flyout_panel,
             commands::focus_preview,
