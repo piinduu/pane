@@ -30,9 +30,10 @@ async function fire(event: string) {
   await nextTick()
 }
 
-function show(next: Panel) {
+async function show(next: Panel) {
   panel.value = next
-  return fire('flyout-panel-changed')
+  await fire('flyout-panel-changed')
+  await fire('flyout-opened')
 }
 
 describe('FlyoutRoot', () => {
@@ -107,6 +108,18 @@ describe('FlyoutRoot', () => {
     await show('network')
     expect(wrapper.get('.network').classes()).not.toContain('flyout-panel--closed')
     expect(wrapper.get('.network').classes()).toContain('flyout-panel--entering')
+  })
+
+  it('is never left empty by a close that comes in the middle of opening', async () => {
+    panel.value = 'media'
+    wrapper = mount(FlyoutRoot)
+
+    panel.value = 'network'
+    await fire('flyout-panel-changed')
+    await fire('flyout-closed')
+    await fire('flyout-opened')
+
+    expect(wrapper.get('.network').classes()).not.toContain('flyout-panel--closed')
   })
 
   it('closes with Escape', () => {

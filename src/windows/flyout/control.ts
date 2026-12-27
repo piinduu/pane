@@ -47,13 +47,19 @@ export function growFlyout(panel: Panel, by: number): void {
 
 /** Calls `callback` whenever Rust shows a panel, the same one again included. Returns the stop. */
 export function onPanelShown(callback: () => void): () => void {
-  const stop = listen('flyout-panel-changed', callback)
-  return () => void stop.then((unlisten) => unlisten())
+  return on('flyout-panel-changed', callback)
 }
 
-/** Calls `callback` when Rust has hidden the flyout. Returns the stop. */
+export function onFlyoutOpened(callback: () => void): () => void {
+  return on('flyout-opened', callback)
+}
+
 export function onFlyoutClosed(callback: () => void): () => void {
-  const stop = listen('flyout-closed', callback)
+  return on('flyout-closed', callback)
+}
+
+function on(event: string, callback: () => void): () => void {
+  const stop = listen(event, callback)
   return () => void stop.then((unlisten) => unlisten())
 }
 
