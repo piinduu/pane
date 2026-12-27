@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize
 use ts_rs::TS;
 use windows::Win32::Foundation::{HWND, RECT};
 
-use super::appbar::{self, Edge, MAX_SHOWN, Placement, Reach};
+use super::appbar::{self, Edge, MAX_SHOWN, Placement, Reach, Reserve};
 use super::{backdrop, fullscreen, monitor, previews};
 use crate::services::apps::AppsWatch;
 
@@ -113,7 +113,7 @@ pub fn release(app: &AppHandle) {
 
 fn place_and_repaint(app: &AppHandle) {
     let was_placed = is_placed();
-    place(app);
+    place(app, Reserve::IfChanged);
     // A new size or place covers another part of the wallpaper.
     backdrop::refresh_dock(app);
     // Until now it was left showing even under a fullscreen app.
@@ -130,7 +130,7 @@ pub fn is_placed() -> bool {
 
 /// Puts the dock at the bottom of its monitor, at that monitor's scale, and keeps its icons sharp
 /// at that scale.
-pub fn place(app: &AppHandle) {
+pub fn place(app: &AppHandle, reserve: Reserve) {
     let Some((width, height)) = LAID_OUT.get() else {
         return;
     };
@@ -142,17 +142,15 @@ pub fn place(app: &AppHandle) {
     };
     let scale = monitor.scale_factor();
     let size = size_on(&monitor);
-    tell_size(app, size);
+    let bounds = monitor::rect_of(&monitor);
     match window.hwnd() {
         Ok(hwnd) => {
-            let placed = appbar::place(
-                hwnd,
-                monitor::rect_of(&monitor),
-                placement(width, height, scale, size),
-            )
-            .and_then(|()| reach(hwnd, scale));
+            tell_size(app, size);
+            let placed =
+                appbar::place(hwnd, bounds, placement(width, height, scale, size), reserve)
+                    .and_then(|()| reach(hwnd, scale));
             match placed {
-                Ok(()) => PLACED_ON.set(Some(monitor::rect_of(&monitor))),
+                Ok(()) => PLACED_ON.set(Some(bounds)),
                 Err(error) => log_error!("the dock could not be placed: {error}"),
             }
         }
@@ -186,7 +184,7 @@ pub fn set_user_size(app: &AppHandle, factor: f64) {
     if USER_SIZE.replace(factor) == factor {
         return;
     }
-    place(app);
+    place(app, Reserve::IfChanged);
     backdrop::refresh_dock(app);
 }
 
@@ -220,7 +218,7 @@ pub fn follow(app: &AppHandle) {
     // What the dock showed past its band belonged to the monitor it leaves.
     SHOWN.take();
     previews::hide();
-    place(app);
+    place(app, Reserve::IfChanged);
     backdrop::refresh_dock(app);
 }
 
@@ -314,7 +312,7 @@ pub fn resume(app: &AppHandle, events: appbar::Events) {
     if let Err(error) = super::set_visible(&window, true) {
         log_error!("the dock could not be shown: {error}");
     }
-    place(app);
+    place(app, Reserve::IfChanged);
     backdrop::refresh_dock(app);
 }
 

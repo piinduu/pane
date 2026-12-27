@@ -111,7 +111,12 @@ fn place(hwnd: HWND, label: &str, monitor: &Monitor) {
         thickness: bar_height(monitor.scale_factor()),
         width: None,
     };
-    if let Err(error) = appbar::place(hwnd, monitor::rect_of(monitor), placement) {
+    if let Err(error) = appbar::place(
+        hwnd,
+        monitor::rect_of(monitor),
+        placement,
+        appbar::Reserve::Always,
+    ) {
         log_error!("{label} could not be placed: {error}");
     }
 }
