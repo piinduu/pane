@@ -72,36 +72,50 @@ pub fn set_enabled(enabled: bool) -> bool {
     true
 }
 
-/// The monitors a fullscreen app covers as of the last `refresh`.
+/// The monitors a fullscreen app covers as of the last `refresh` or `release`.
 pub fn covered() -> Vec<HMONITOR> {
     APPS.with_borrow(|apps| monitors(apps))
 }
 
-pub fn refresh() -> Vec<HMONITOR> {
+/// Counts the app in front if it is fullscreen, and tells whether one already counted looks gone.
+/// That one still counts until `release`.
+pub fn refresh() -> bool {
     if !ENABLED.get() {
-        return Vec::new();
+        return false;
     }
     let foreground = unsafe { GetForegroundWindow() };
+    let filled = filled_monitor(foreground);
+    let taken_over = taken_over_monitor(foreground);
 
     APPS.with_borrow_mut(|apps| {
-        forget(apps, |app| !still_covers(app));
-
-        if foreground.is_invalid() || is_shell_ui(foreground) {
-            return monitors(apps);
+        if let Some(monitor) = filled
+            && !apps.iter().any(|app| app.window == foreground)
+        {
+            track(apps, foreground, monitor);
         }
-        match filled_monitor(foreground) {
-            Some(monitor) => {
-                if !apps.iter().any(|app| app.window == foreground) {
-                    track(apps, foreground, monitor);
-                }
-            }
-            None => {
-                let monitor = monitor::of(foreground);
-                forget(apps, |app| app.monitor == monitor);
-            }
-        }
-        monitors(apps)
+        apps.iter().any(|app| is_gone(app, taken_over))
     })
+}
+
+/// Stops counting the apps that are gone.
+pub fn release() {
+    let taken_over = taken_over_monitor(unsafe { GetForegroundWindow() });
+    APPS.with_borrow_mut(|apps| apps.retain(|app| !is_gone(app, taken_over)));
+    // One that has only changed monitor is counted again on its new one.
+    refresh();
+}
+
+fn is_gone(app: &FullscreenApp, taken_over: Option<HMONITOR>) -> bool {
+    !still_holds(app) || taken_over == Some(app.monitor)
+}
+
+/// The monitor where the user has moved on to `foreground`, a window that does not fill it.
+fn taken_over_monitor(foreground: HWND) -> Option<HMONITOR> {
+    let is_regular_window = !foreground.is_invalid()
+        && !is_shell_ui(foreground)
+        && !window_rect(foreground).is_some_and(is_collapsed)
+        && filled_monitor(foreground).is_none();
+    is_regular_window.then(|| monitor::of(foreground))
 }
 
 fn track(apps: &mut Vec<FullscreenApp>, window: HWND, monitor: HMONITOR) {
@@ -122,10 +136,6 @@ fn track(apps: &mut Vec<FullscreenApp>, window: HWND, monitor: HMONITOR) {
         monitor,
         _hooks: hooks,
     });
-}
-
-fn forget(apps: &mut Vec<FullscreenApp>, gone: impl Fn(&FullscreenApp) -> bool) {
-    apps.retain(|app| !gone(app));
 }
 
 fn monitors(apps: &[FullscreenApp]) -> Vec<HMONITOR> {
@@ -171,12 +181,25 @@ unsafe extern "system" fn on_event(
 }
 
 // Some games get a title bar when they lose the focus, and then look like a maximized window with a
-// frame, although they still fill the monitor. Only the foreground window is held to `fills`.
-fn still_covers(app: &FullscreenApp) -> bool {
+// frame, although they still fill the monitor. Others collapse. Only the foreground window is held
+// to `fills`.
+fn still_holds(app: &FullscreenApp) -> bool {
+    let (Some(rect), Some(bounds)) = (window_rect(app.window), monitor::rect(app.monitor)) else {
+        return false;
+    };
+    is_on_screen(app.window) && (covers(rect, bounds) || is_collapsed(rect))
+}
+
+// League of Legends in exclusive fullscreen shrinks its window to a single pixel while it is
+// switched away from, and grows it back later, instead of minimizing.
+fn is_collapsed(rect: RECT) -> bool {
+    rect.right - rect.left <= 1 && rect.bottom - rect.top <= 1
+}
+
+fn window_rect(window: HWND) -> Option<RECT> {
     let mut rect = RECT::default();
-    is_on_screen(app.window)
-        && unsafe { GetWindowRect(app.window, &mut rect) }.is_ok()
-        && monitor::rect(app.monitor).is_some_and(|bounds| covers(rect, bounds))
+    unsafe { GetWindowRect(window, &mut rect) }.ok()?;
+    Some(rect)
 }
 
 fn is_on_screen(window: HWND) -> bool {
@@ -195,8 +218,7 @@ fn filled_monitor(window: HWND) -> Option<HMONITOR> {
     let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
     let framed_maximized = is_framed_maximized(unsafe { IsZoomed(window) }.as_bool(), style);
 
-    let mut rect = RECT::default();
-    unsafe { GetWindowRect(window, &mut rect) }.ok()?;
+    let rect = window_rect(window)?;
     let monitor = monitor::of(window);
     let bounds = monitor::rect(monitor)?;
 
@@ -266,8 +288,24 @@ mod tests {
     fn nothing_is_covered_while_the_search_is_off() {
         set_enabled(false);
 
-        assert!(refresh().is_empty());
+        assert!(!refresh());
         assert!(covered().is_empty());
+    }
+
+    #[test]
+    fn a_window_of_one_pixel_is_collapsed() {
+        let pixel = RECT {
+            left: 0,
+            top: 32,
+            right: 1,
+            bottom: 33,
+        };
+        assert!(is_collapsed(pixel));
+        assert!(!is_collapsed(MONITOR));
+        assert!(!is_collapsed(RECT {
+            right: 200,
+            ..pixel
+        }));
     }
 
     #[test]

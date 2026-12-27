@@ -32,6 +32,10 @@ pub use backdrop::Backdrops;
 // Windows sends several display messages per change, and DPI and work areas settle a bit later.
 const DISPLAY_SETTLE_MS: u32 = 300;
 
+// Going back to League of Legends hides its window and focuses its launcher for some 20 ms. Freeing
+// the monitor right then would take the dock there and back, over the game.
+const RELEASE_SETTLE_MS: u32 = 400;
+
 // The longest the dock waits for Explorer to turn on the taskbar's auto-hide.
 const TASKBAR_WAIT: Duration = Duration::from_secs(5);
 
@@ -60,6 +64,7 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 thread_local! {
     static HIDDEN: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     static DISPLAY_TIMER: Cell<usize> = const { Cell::new(0) };
+    static RELEASE_TIMER: Cell<usize> = const { Cell::new(0) };
     static SYNCING: Cell<bool> = const { Cell::new(false) };
     static SYNC_AGAIN: Cell<bool> = const { Cell::new(false) };
     /// What the bottom of the screen is left to. `setup` starts as `Pane`: the settings come later.
@@ -227,6 +232,7 @@ pub fn teardown(app: &AppHandle) {
     if timer != 0 {
         let _ = unsafe { KillTimer(None, timer) };
     }
+    cancel_release();
     fullscreen::unwatch();
     menubar::unregister_all(app);
     dock::unregister(app);
@@ -285,6 +291,8 @@ fn sync_monitors() {
     // A bar recreated later with the same label must not be shown just because the old one was
     // hidden by us, before it has been registered and placed.
     let destroyed = menubar::sync(app, EVENTS);
+    // The monitors may have new handles, and an app counted on an old one would cover none.
+    fullscreen::release();
     dock::place(app);
     HIDDEN.with_borrow_mut(|hidden| hidden.retain(|label| !destroyed.contains(label)));
     backdrop::forget(app, &destroyed);
@@ -343,11 +351,39 @@ unsafe extern "system" fn on_display_settled(_window: HWND, _msg: u32, timer: us
     sync_monitors();
 }
 
+// Bars give way to a fullscreen app at once, and come back when it still looks gone a moment later.
 fn on_fullscreen_changed() {
+    let any_gone = fullscreen::refresh();
+    fit_fullscreen();
+    if !any_gone {
+        cancel_release();
+    } else if RELEASE_TIMER.get() == 0 {
+        let timer = unsafe { SetTimer(None, 0, RELEASE_SETTLE_MS, Some(on_release_settled)) };
+        if timer == 0 {
+            log_error!("the end of a fullscreen app could not be scheduled");
+        }
+        RELEASE_TIMER.set(timer);
+    }
+}
+
+fn cancel_release() {
+    let timer = RELEASE_TIMER.take();
+    if timer != 0 {
+        let _ = unsafe { KillTimer(None, timer) };
+    }
+}
+
+unsafe extern "system" fn on_release_settled(_window: HWND, _msg: u32, _timer: usize, _time: u32) {
+    cancel_release();
+    fullscreen::release();
+    fit_fullscreen();
+}
+
+fn fit_fullscreen() {
     let Some(app) = APP.get() else {
         return;
     };
-    let covered = fullscreen::refresh();
+    let covered = fullscreen::covered();
     // Before the loop, so that a dock that moves off a covered monitor is shown on the new one.
     dock::follow(app);
 
