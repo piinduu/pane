@@ -1,3 +1,10 @@
+/* How far each side of the dock is from where it is going. Registered so that it can animate. */
+@property --dock-edge {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
 :root {
   color-scheme: light dark;
 

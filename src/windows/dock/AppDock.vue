@@ -16,6 +16,7 @@ import { activateApp, launchApp, useDockApps } from '@/composables/useDockApps'
 import StartIcon from '@/components/StartIcon.vue'
 import { openSystemPage } from '@/composables/systemPage'
 import { useElementSize, type Size } from '@/composables/useElementSize'
+import { GLIDE_MS, isLeaving, markLeaving, useDockGlide } from '@/composables/useDockGlide'
 import { useDockMove } from '@/composables/useDockMove'
 import { useDockScale } from '@/composables/useDockScale'
 import { useGlass } from '@/composables/useGlass'
@@ -44,8 +45,33 @@ const glassAllowed = useGlass()
 const glass = computed(() => (glassAllowed.value ? backdrop.value : null))
 const style = computed(() => (glass.value ? { '--backdrop': `url(${glass.value.url})` } : {}))
 
+// The same app can be pinned twice, so the id alone is no key for a pinned one.
+const keys = computed(() => {
+  const times = new Map<string, number>()
+  return (apps.value ?? []).map((app) => {
+    if (!app.pinned) {
+      return `unpinned:${app.id}`
+    }
+    const time = times.get(app.id) ?? 0
+    times.set(app.id, time + 1)
+    return `pinned:${time}:${app.id}`
+  })
+})
+
+type DockItem =
+  { kind: 'separator'; key: string } | { kind: 'app'; key: string; app: DockApp; index: number }
+const items = computed<DockItem[]>(() =>
+  (apps.value ?? []).flatMap((app, index): DockItem[] => {
+    const item: DockItem = { kind: 'app', key: keys.value[index]!, app, index }
+    return index > 0 && index === firstUnpinned.value
+      ? [{ kind: 'separator', key: 'separator' }, item]
+      : [item]
+  }),
+)
+
 // The dock is laid out at its natural size and Rust reserves that band of the screen for it.
-watch(size, (size) => {
+const windowSize = useDockGlide(frame, size, items)
+watch(windowSize, (size) => {
   if (size) {
     invoke('set_dock_size', { width: size.width, height: size.height }).catch((error: unknown) => {
       console.error('the dock size could not be sent:', error)
@@ -53,17 +79,11 @@ watch(size, (size) => {
   }
 })
 
-// The same app can be pinned twice, so the id alone is no key for a pinned one. One that is not
-// pinned is keyed by id, so that it keeps its element when one before it closes.
-function itemKey(app: DockApp, index: number): string {
-  return app.pinned ? `pinned:${index}:${app.id}` : `unpinned:${app.id}`
-}
-
 // Kept by key and not by position: the list changes on its own as apps open and close, and the
 // icon under the mouse must stay the same app.
 const hoveredKey = ref<string | null>(null)
 function indexOf(key: string | null): number | null {
-  const index = apps.value?.findIndex((app, i) => itemKey(app, i) === key) ?? -1
+  const index = key === null ? -1 : keys.value.indexOf(key)
   return index === -1 ? null : index
 }
 const START = 'start'
@@ -174,9 +194,8 @@ watch(
       return
     }
     const bounds = frame.value.getBoundingClientRect()
-    const icon = button.getBoundingClientRect()
     previewLeft.value = centredWithin(
-      icon.left - bounds.left + icon.width / 2,
+      centreOf(button),
       previewSize.value.width,
       PREVIEW_ROOM - bounds.left,
       window.innerWidth - bounds.left - PREVIEW_ROOM,
@@ -290,21 +309,25 @@ watch(
       return
     }
     const bounds = frame.value.getBoundingClientRect()
-    const icon = button.getBoundingClientRect()
     const width = nameTag.value.offsetWidth
-    const centre = icon.left - bounds.left + icon.width / 2
+    const centre = centreOf(button)
     const min = NAME_INSET - bounds.left
-    const max = window.innerWidth - bounds.left - width - NAME_INSET
-    nameLeft.value = Math.max(min, Math.min(centre - width / 2, max))
+    const max = window.innerWidth - bounds.left - NAME_INSET
+    nameLeft.value = centredWithin(centre, width, min, max)
   },
   { flush: 'post' },
 )
 
 // Refs collected in a v-for keep no order, so a button is looked up by position.
 function buttonAt(index: number | null): HTMLElement | undefined {
-  return index === null
-    ? undefined
-    : (frame.value?.querySelector<HTMLElement>(`[data-index="${index}"]`) ?? undefined)
+  const buttons = frame.value?.querySelectorAll<HTMLElement>('[data-index]') ?? []
+  return [...buttons].find((item) => item.dataset.index === String(index) && !isLeaving(item))
+}
+
+/** From the left of the frame. Where the layout has the button, even while it glides there. */
+function centreOf(button: HTMLElement): number {
+  const dock = button.parentElement
+  return (dock?.offsetLeft ?? 0) + button.offsetLeft + button.offsetWidth / 2
 }
 </script>
 
@@ -314,6 +337,7 @@ function buttonAt(index: number | null): HTMLElement | undefined {
     ref="frame"
     class="frame"
     :class="[{ 'frame--moving': moving }, glass && ['frame--glass', `frame--${glass.tone}`]]"
+    :style="{ '--dock-glide': `${GLIDE_MS}ms` }"
   >
     <span
       v-if="hoveredName"
@@ -341,15 +365,19 @@ function buttonAt(index: number | null): HTMLElement | undefined {
       @pointerleave="leavePreviews"
       @pointerdown="closeFlyoutAndHiddenIcons"
     />
-    <nav
+    <TransitionGroup
+      tag="nav"
+      name="dock-item"
       class="dock"
       :style="style"
       aria-label="Dock"
+      @before-leave="markLeaving"
       @pointerdown="closeFlyoutAndHiddenIcons"
       @pointerenter="stay"
       @pointerleave="leave"
     >
       <button
+        key="start"
         ref="startButton"
         class="dock__app"
         :class="{ 'dock__app--lifted': hoveredKey === START }"
@@ -366,36 +394,47 @@ function buttonAt(index: number | null): HTMLElement | undefined {
       </button>
       <span
         v-if="apps.length"
+        key="start-separator"
         class="dock__separator"
         role="separator"
         aria-orientation="vertical"
       />
-      <template v-for="(app, index) in apps" :key="itemKey(app, index)">
+      <template v-for="item in items" :key="item.key">
         <span
-          v-if="index === firstUnpinned && index > 0"
+          v-if="item.kind === 'separator'"
           class="dock__separator"
           role="separator"
           aria-orientation="vertical"
         />
         <button
+          v-else
           class="dock__app"
-          :class="{ 'dock__app--lifted': hovered === index, 'dock__app--running': app.running }"
-          :data-index="index"
+          :class="{
+            'dock__app--lifted': hovered === item.index,
+            'dock__app--running': item.app.running,
+          }"
+          :data-index="item.index"
           type="button"
-          :aria-label="app.name"
-          @pointerenter="hoveredKey = itemKey(app, index)"
-          @click="activate(app)"
+          :aria-label="item.app.name"
+          @pointerenter="hoveredKey = item.key"
+          @click="activate(item.app)"
           @mousedown.middle.prevent
-          @auxclick.middle="launchApp(app.id)"
+          @auxclick.middle="launchApp(item.app.id)"
         >
-          <img v-if="app.icon" class="dock__icon" :src="app.icon" alt="" draggable="false" />
+          <img
+            v-if="item.app.icon"
+            class="dock__icon"
+            :src="item.app.icon"
+            alt=""
+            draggable="false"
+          />
           <span v-else class="dock__icon dock__tile dock__missing" aria-hidden="true">
-            {{ app.name.charAt(0) }}
+            {{ item.app.name.charAt(0) }}
           </span>
           <span class="dock__dot" aria-hidden="true" />
         </button>
       </template>
-    </nav>
+    </TransitionGroup>
   </div>
 </template>
 
@@ -438,6 +477,20 @@ function buttonAt(index: number | null): HTMLElement | undefined {
   /* The extra space at the bottom is for the mark of an open app. */
   padding: var(--dock-padding-top) var(--dock-padding-x) var(--dock-padding-bottom);
   border-radius: var(--dock-radius);
+}
+
+/* What the dock is made of, apart from it because its sides glide to a new width while the dock
+   already has it. */
+.dock::before,
+.dock::after {
+  content: '';
+  position: absolute;
+  inset: 0 var(--dock-edge);
+  z-index: -1;
+  border-radius: inherit;
+}
+
+.dock::before {
   background: var(--glass-solid);
   box-shadow:
     inset 0 0 0 1px var(--glass-border),
@@ -445,21 +498,8 @@ function buttonAt(index: number | null): HTMLElement | undefined {
 }
 
 /* The wallpaper behind the dock, already blurred by Rust for the window, with a tint and a sheen
-   on top. The filter runs on a still image, except while one fades into the next. */
-.frame--glass .dock {
-  background: none;
-}
-
-.frame--glass .dock::before,
-.frame--glass .dock::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-}
-
-/* Laid out from the dock, not the window, so that the window growing does not stretch it. */
+   on top. The filter runs on a still image, except while one fades into the next. Laid out from
+   the dock, not the window, so that the window growing does not stretch it. */
 .frame--glass .dock::before {
   background: var(--backdrop) calc(-1 * var(--dock-room-x)) 0 / calc(100% + 2 * var(--dock-room-x))
     calc(100% + var(--dock-margin)) no-repeat;
@@ -471,7 +511,7 @@ function buttonAt(index: number | null): HTMLElement | undefined {
   transition: none;
 }
 
-.frame--light .dock {
+.frame--light .dock::before {
   box-shadow: var(--dock-light-shadow);
 }
 
@@ -480,7 +520,7 @@ function buttonAt(index: number | null): HTMLElement | undefined {
   box-shadow: var(--dock-light-edge);
 }
 
-.frame--dark .dock {
+.frame--dark .dock::before {
   box-shadow: var(--dock-dark-shadow);
 }
 
@@ -497,14 +537,26 @@ function buttonAt(index: number | null): HTMLElement | undefined {
   background: none;
   color: inherit;
   font: inherit;
-  /* Once, when an app joins the dock: nothing moves while the dock is left alone. */
-  animation: dock-appear 180ms ease-out;
 }
 
-@keyframes dock-appear {
-  from {
-    opacity: 0;
-  }
+/* An app that opens or closes, while the others make room for it or close its gap. */
+.dock-item-enter-active,
+.dock-item-leave-active {
+  transition:
+    transform var(--dock-glide) var(--motion-ease),
+    opacity var(--dock-glide) var(--motion-ease);
+}
+
+.dock > .dock-item-enter-from,
+.dock > .dock-item-leave-to {
+  opacity: 0;
+  transform: scale(0.8);
+}
+
+.dock-item-leave-active {
+  position: absolute;
+  margin: 0;
+  pointer-events: none;
 }
 
 /* Centred in the band under the icons, and still while the icon lifts. */
@@ -559,7 +611,6 @@ function buttonAt(index: number | null): HTMLElement | undefined {
     transform: none;
   }
 
-  .dock__app,
   .dock__name {
     animation: none;
   }

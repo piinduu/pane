@@ -1,6 +1,6 @@
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { config, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref, shallowRef, nextTick } from 'vue'
+import { defineComponent, h, ref, shallowRef, nextTick } from 'vue'
 import type { BackdropImage } from '@/bindings/BackdropImage'
 import type { DockApp } from '@/bindings/DockApp'
 import type { WindowPreview } from '@/bindings/WindowPreview'
@@ -23,6 +23,12 @@ vi.mock('@/composables/useElementSize', () => ({ useElementSize: () => size }))
 vi.mock('@/composables/useBackdrop', () => ({ useBackdrop: () => backdrop }))
 vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
 vi.mock('@/composables/useDockScale', () => ({ useDockScale: () => {} }))
+vi.mock('@/composables/useDockGlide', () => ({
+  useDockGlide: () => size,
+  markLeaving: () => {},
+  isLeaving: () => false,
+  GLIDE_MS: 200,
+}))
 const moving = ref(false)
 let moveDock: () => void
 vi.mock('@/composables/useDockMove', () => ({
@@ -65,6 +71,18 @@ const CODE: DockApp = {
 }
 
 enableAutoUnmount(afterEach)
+
+// What leaves is gone at once: there is no transition to wait for here.
+config.global.stubs = {
+  TransitionGroup: defineComponent({
+    props: { tag: { type: String, default: null }, name: { type: String, default: '' } },
+    emits: ['beforeLeave', 'afterLeave'],
+    setup:
+      (props, { slots }) =>
+      () =>
+        props.tag ? h(props.tag, slots.default?.()) : slots.default?.(),
+  }),
+}
 
 type Wrapper = ReturnType<typeof mount>
 /** How many areas past the dock the page showed, each time it changed them. */
@@ -240,14 +258,16 @@ describe('AppDock', () => {
 
   it('keeps the name over its icon when an app before it closes', async () => {
     const OTHER: DockApp = { ...CODE, id: 'C:\\Tools\\Other.exe', name: 'Other' }
-    // Each app 56 px further right than the one before; everything else as wide as the dock.
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    // Each app 56 px further right than the one before.
+    vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (
       this: HTMLElement,
     ) {
-      const index = this.dataset.index
-      const left = index === undefined ? 0 : 100 + 56 * Number(index)
-      const width = index === undefined ? 600 : 48
-      return { left, top: 0, width, height: 48, right: left + width, bottom: 48 } as DOMRect
+      return this.dataset.index === undefined ? 0 : 100 + 56 * Number(this.dataset.index)
+    })
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.dataset.index === undefined ? 0 : 48
     })
     apps.value = [EDGE, CODE, OTHER]
     const wrapper = mount(AppDock)
@@ -260,6 +280,16 @@ describe('AppDock', () => {
 
     expect(wrapper.get<HTMLElement>('.dock__name').element.style.left).toBe('180px')
     vi.restoreAllMocks()
+  })
+
+  it('keeps the element of a pinned app that moves to another place', async () => {
+    const wrapper = mount(AppDock)
+    const terminal = wrapper.get('button[aria-label="Terminal"]').element
+
+    apps.value = [TERMINAL, EDGE]
+    await nextTick()
+
+    expect(appButtons(wrapper)[0]!.element).toBe(terminal)
   })
 
   it('activates an app when it is clicked', async () => {
