@@ -103,6 +103,7 @@ onBeforeUnmount(() => {
   color: inherit;
   font: inherit;
   text-align: left;
+  transition: background-color var(--motion-fast) var(--motion-ease);
 }
 
 .audio-outputs__current {
@@ -133,7 +134,7 @@ onBeforeUnmount(() => {
   display: grid;
   flex: none;
   font-size: 12px;
-  transition: transform 0.15s;
+  transition: transform var(--motion-fast) var(--motion-ease);
 }
 
 .audio-outputs__chevron--open {
@@ -167,11 +168,5 @@ onBeforeUnmount(() => {
 .audio-outputs__output:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .audio-outputs__chevron {
-    transition: none;
-  }
 }
 </style>
