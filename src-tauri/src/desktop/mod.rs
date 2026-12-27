@@ -293,7 +293,7 @@ fn sync_monitors() {
     let destroyed = menubar::sync(app, EVENTS);
     // The monitors may have new handles, and an app counted on an old one would cover none.
     fullscreen::release();
-    dock::place(app);
+    dock::place(app, appbar::Reserve::Always);
     HIDDEN.with_borrow_mut(|hidden| hidden.retain(|label| !destroyed.contains(label)));
     backdrop::forget(app, &destroyed);
     SYNCING.set(false);

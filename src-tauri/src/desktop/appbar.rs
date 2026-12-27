@@ -55,6 +55,11 @@ pub struct Placement {
 }
 
 impl Placement {
+    /// Whether both take the same band of a monitor, however wide their windows are.
+    fn same_band(self, other: Self) -> bool {
+        self.edge == other.edge && self.thickness == other.thickness
+    }
+
     fn shell_edge(self) -> u32 {
         match self.edge {
             Edge::Top => ABE_TOP,
@@ -133,6 +138,8 @@ type Shown = [RECT; MAX_SHOWN];
 struct Dock {
     placement: Placement,
     requested: RECT,
+    /// What the shell gave for `requested`.
+    band: RECT,
     /// The window within the band.
     window: RECT,
     reach: Reach,
@@ -216,18 +223,22 @@ pub fn set_clip(hwnd: HWND, areas: &[RECT]) -> windows::core::Result<()> {
     clip_again(hwnd, Some(before), dock)
 }
 
-pub fn place(hwnd: HWND, monitor: RECT, placement: Placement) -> windows::core::Result<()> {
-    apply_dock(hwnd, monitor, placement, true)
+/// When to ask the shell for a band.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Reserve {
+    /// After a display change the shell recalculates work areas, even if the band stays the same.
+    Always,
+    /// Explorer lays out every window on the monitor each time, and asking again for the same band
+    /// from `ABN_POSCHANGED` would make it send another one, without end.
+    IfChanged,
 }
 
-// Skipping an unchanged rect stops the loop where our ABM_SETPOS makes the shell send
-// ABN_POSCHANGED again. Display changes still force it, because the shell recalculates work
-// areas then even if our rect stays the same.
-fn apply_dock(
+/// Puts the bar's window in its band at the edge of `monitor`.
+pub fn place(
     hwnd: HWND,
     monitor: RECT,
     placement: Placement,
-    force: bool,
+    reserve: Reserve,
 ) -> windows::core::Result<()> {
     let mut abd = APPBARDATA {
         uEdge: placement.shell_edge(),
@@ -239,32 +250,28 @@ fn apply_dock(
     placement.fit(&mut abd.rc);
     let requested = abd.rc;
     let before = dock(hwnd);
-    let reach = before.map(|dock| dock.reach).unwrap_or_default();
-    let clip = before.and_then(|dock| dock.clip);
-    if !force
-        && dock(hwnd).is_some_and(|dock| dock.placement == placement && dock.requested == requested)
-    {
-        return Ok(());
-    }
-
-    set_dock(
-        hwnd,
-        Some(Dock {
-            placement,
-            requested,
-            window: placement.window(requested),
-            reach,
-            clip,
-        }),
-    );
-    unsafe { SHAppBarMessage(ABM_SETPOS, &mut abd) };
-    let dock = Dock {
+    let mut dock = Dock {
         placement,
         requested,
-        window: placement.window(abd.rc),
-        reach,
-        clip,
+        band: requested,
+        window: placement.window(requested),
+        reach: before.map(|dock| dock.reach).unwrap_or_default(),
+        clip: before.and_then(|dock| dock.clip),
     };
+    let reserved = before
+        .filter(|dock| dock.placement.same_band(placement) && dock.requested == requested)
+        .filter(|_| reserve == Reserve::IfChanged);
+    if let Some(reserved) = reserved {
+        if reserved.placement == placement {
+            return Ok(());
+        }
+        dock.band = reserved.band;
+    } else {
+        set_dock(hwnd, Some(dock));
+        unsafe { SHAppBarMessage(ABM_SETPOS, &mut abd) };
+        dock.band = abd.rc;
+    }
+    dock.window = placement.window(dock.band);
     set_dock(hwnd, Some(dock));
     move_and_clip(hwnd, before, dock)
 }
@@ -444,7 +451,7 @@ fn dock_on_current_monitor(hwnd: HWND, placement: Placement) {
         return;
     };
     let before = dock(hwnd).map(|dock| dock.window);
-    if let Err(error) = apply_dock(hwnd, bounds, placement, false) {
+    if let Err(error) = place(hwnd, bounds, placement, Reserve::IfChanged) {
         log_error!("app bar could not be placed again: {error}");
     }
     if let Some(bar) = appbar(hwnd)
@@ -664,6 +671,7 @@ mod tests {
                 width: Some(320),
             },
             requested: MONITOR,
+            band: MONITOR,
             window,
             reach: Reach {
                 inward: 40,
@@ -678,5 +686,25 @@ mod tests {
             Some(vec![(800, 40, 1120, 108), (100, 0, 200, 30)])
         );
         assert_eq!(Dock { clip: None, ..dock }.region(), None);
+    }
+
+    #[test]
+    fn only_the_width_of_the_window_can_change_within_a_band() {
+        let placement = Placement {
+            edge: Edge::Bottom,
+            thickness: 68,
+            width: Some(300),
+        };
+        let wider = Placement {
+            width: Some(360),
+            ..placement
+        };
+        let thicker = Placement {
+            thickness: 70,
+            ..placement
+        };
+
+        assert!(placement.same_band(wider));
+        assert!(!placement.same_band(thicker));
     }
 }
