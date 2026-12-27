@@ -20,6 +20,7 @@ use crate::services::{hidden_icons, pages, window};
 
 pub const LABEL: &str = "flyout";
 const PANEL_EVENT: &str = "flyout-panel-changed";
+const CLOSED_EVENT: &str = "flyout-closed";
 
 // Logical pixels. The page draws the panel inside the window and leaves the margins for its
 // shadow (`--flyout-inset` in `src/theme/tokens.css` holds the same values).
@@ -34,6 +35,9 @@ pub(super) const EDGE: f64 = 8.0;
 /// A WebView costs ~30 MB even while hidden (measured in release), so the flyout only exists
 /// while it is used. It is kept this long after closing, so that opening it again is instant.
 const KEEP_CLOSED: Duration = Duration::from_secs(20);
+/// How long the page has, once closed, to draw itself empty before it stops drawing. WebView2 shows
+/// the last frame it drew for an instant when it is shown again.
+const CLEAR: Duration = Duration::from_millis(200);
 /// Most a panel can grow below its size, for a list it unfolds. Logical pixels.
 const MAX_GROWTH: f64 = 400.0;
 /// A press on a widget takes the focus from the flyout, and its click comes this soon after.
@@ -243,8 +247,12 @@ pub fn close(app: &AppHandle) {
     if !flyout.is_visible().unwrap_or(false) {
         return;
     }
-    if let Err(error) = super::set_visible(&flyout, false) {
+    // Only the window for now: Windows fades it out, with the panel still in it.
+    if let Err(error) = flyout.hide() {
         log_error!("the flyout could not be closed: {error}");
+    }
+    if let Err(error) = app.emit_to(LABEL, CLOSED_EVENT, ()) {
+        log_error!("the flyout could not be told it closed: {error}");
     }
     destroy_later(app);
 }
@@ -302,23 +310,36 @@ fn create(app: &AppHandle, panel: Panel) -> tauri::Result<WebviewWindow> {
         .build()
 }
 
+/// The flyout, if nothing has opened or closed it since `closing`. Call it holding `OPENED_FROM`.
+fn still_closed(app: &AppHandle, closing: u64) -> Option<WebviewWindow> {
+    if CHANGES.load(Ordering::SeqCst) != closing {
+        return None;
+    }
+    app.get_webview_window(LABEL)
+        .filter(|flyout| !flyout.is_visible().unwrap_or(true))
+}
+
 fn destroy_later(app: &AppHandle) {
     let closing = CHANGES.fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
     let spawned = thread::Builder::new()
         .name("flyout-close".into())
         .spawn(move || {
+            thread::sleep(CLEAR);
+            {
+                let _opening = self::opened_from();
+                let Some(flyout) = still_closed(&app, closing) else {
+                    return;
+                };
+                if let Err(error) = super::set_visible(&flyout, false) {
+                    log_error!("the flyout could not stop drawing: {error}");
+                }
+            }
             thread::sleep(KEEP_CLOSED);
             let mut opened_from = opened_from();
-            if CHANGES.load(Ordering::SeqCst) != closing {
-                return;
-            }
-            let Some(flyout) = app.get_webview_window(LABEL) else {
+            let Some(flyout) = still_closed(&app, closing) else {
                 return;
             };
-            if flyout.is_visible().unwrap_or(true) {
-                return;
-            }
             *opened_from = None;
             // destroy() skips CloseRequested, which would quit the whole app.
             if let Err(error) = flyout.destroy() {

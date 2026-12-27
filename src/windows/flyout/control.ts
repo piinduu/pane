@@ -51,6 +51,12 @@ export function onPanelShown(callback: () => void): () => void {
   return () => void stop.then((unlisten) => unlisten())
 }
 
+/** Calls `callback` when Rust has hidden the flyout. Returns the stop. */
+export function onFlyoutClosed(callback: () => void): () => void {
+  const stop = listen('flyout-closed', callback)
+  return () => void stop.then((unlisten) => unlisten())
+}
+
 /**
  * Closes the flyout and the taskbar's hidden icons. The menu bar and the dock call it on any press:
  * a click on them does not always take the focus from either, so their losing the focus cannot be
