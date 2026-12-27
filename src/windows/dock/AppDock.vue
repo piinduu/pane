@@ -410,7 +410,9 @@ function buttonAt(index: number | null): HTMLElement | undefined {
   bottom: var(--dock-margin);
   width: max-content;
   padding: 0 var(--dock-room-x);
-  transition: opacity var(--motion-enter) var(--motion-ease);
+  transition:
+    opacity var(--motion-enter) var(--motion-ease),
+    color var(--dock-glass-fade);
 }
 
 /* Gone at once, and back with a fade once it is on the other monitor. */
@@ -443,7 +445,7 @@ function buttonAt(index: number | null): HTMLElement | undefined {
 }
 
 /* The wallpaper behind the dock, already blurred by Rust for the window, with a tint and a sheen
-   on top. The filter runs once on a still image. */
+   on top. The filter runs on a still image, except while one fades into the next. */
 .frame--glass .dock {
   background: none;
 }
@@ -462,6 +464,11 @@ function buttonAt(index: number | null): HTMLElement | undefined {
   background: var(--backdrop) calc(-1 * var(--dock-room-x)) 0 / calc(100% + 2 * var(--dock-room-x))
     calc(100% + var(--dock-margin)) no-repeat;
   filter: saturate(var(--glass-saturation));
+  transition: background-image var(--dock-glass-fade);
+}
+
+.frame--moving .dock::before {
+  transition: none;
 }
 
 .frame--light .dock {
