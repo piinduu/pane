@@ -20,6 +20,7 @@ use crate::services::{hidden_icons, pages, window};
 
 pub const LABEL: &str = "flyout";
 const PANEL_EVENT: &str = "flyout-panel-changed";
+const OPENED_EVENT: &str = "flyout-opened";
 const CLOSED_EVENT: &str = "flyout-closed";
 
 // Logical pixels. The page draws the panel inside the window and leaves the margins for its
@@ -89,9 +90,9 @@ impl Panel {
 /// Counts openings and closings. A destroy scheduled at one closing is cancelled by any later one.
 static CHANGES: AtomicU64 = AtomicU64::new(0);
 
-/// Label of the bar that opened the flyout. Held while opening and while destroying, so that a
-/// destroy cannot take the window that is being opened. The main thread never takes it: both
-/// hold it while waiting for the main thread to run their window calls.
+/// Label of the bar that opened the flyout. Held while opening, and while a closed one stops drawing
+/// or is destroyed, so that neither can happen to the window that is being opened. The main thread
+/// never takes it: they all hold it while waiting for the main thread to run their window calls.
 static OPENED_FROM: Mutex<Option<String>> = Mutex::new(None);
 
 /// The panel the page shows. Apart from `OPENED_FROM` because the page reads it from a command
@@ -117,7 +118,6 @@ pub fn toggle(
     }
     pages::close_focused_system_page();
     let mut opened_from = opened_from();
-    CHANGES.fetch_add(1, Ordering::SeqCst);
     let existing = app.get_webview_window(LABEL);
     let visible = match &existing {
         Some(flyout) => flyout.is_visible()?,
@@ -137,6 +137,7 @@ pub fn toggle(
         close(app);
         return Ok(());
     }
+    CHANGES.fetch_add(1, Ordering::SeqCst);
     // Before the window is created, so that a page that is still loading reads the new panel.
     show_panel(app, panel);
     let flyout = match existing {
@@ -170,8 +171,26 @@ pub fn toggle(
     if panel.shows_wallpaper() {
         super::backdrop::refresh_flyout(app);
     }
-    super::set_visible(&flyout, true)?;
+    show(app, &flyout)?;
     flyout.set_focus()
+}
+
+/// Shows the window and tells the page, in one step on the main thread: a `close` in between would
+/// leave the flyout open with nothing in it.
+fn show(app: &AppHandle, flyout: &WebviewWindow) -> tauri::Result<()> {
+    let flyout = flyout.clone();
+    app.run_on_main_thread(move || {
+        tell(flyout.app_handle(), OPENED_EVENT);
+        if let Err(error) = super::set_visible(&flyout, true) {
+            log_error!("the flyout could not be shown: {error}");
+        }
+    })
+}
+
+fn tell(app: &AppHandle, event: &str) {
+    if let Err(error) = app.emit_to(LABEL, event, ()) {
+        log_error!("{event} could not be sent: {error}");
+    }
 }
 
 /// Grows the open `panel` by `by` logical pixels below its size, for a list it unfolds, or back
@@ -247,12 +266,11 @@ pub fn close(app: &AppHandle) {
     if !flyout.is_visible().unwrap_or(false) {
         return;
     }
+    // Told before it is hidden, so that an opening from another thread always has the last word.
+    tell(app, CLOSED_EVENT);
     // Only the window for now: Windows fades it out, with the panel still in it.
     if let Err(error) = flyout.hide() {
         log_error!("the flyout could not be closed: {error}");
-    }
-    if let Err(error) = app.emit_to(LABEL, CLOSED_EVENT, ()) {
-        log_error!("the flyout could not be told it closed: {error}");
     }
     destroy_later(app);
 }
@@ -327,7 +345,7 @@ fn destroy_later(app: &AppHandle) {
         .spawn(move || {
             thread::sleep(CLEAR);
             {
-                let _opening = self::opened_from();
+                let _opening = opened_from();
                 let Some(flyout) = still_closed(&app, closing) else {
                     return;
                 };

@@ -10,7 +10,7 @@ import { useRadios } from '@/composables/useRadios'
 import { useRustValue } from '@/composables/useRustValue'
 import { useVolume } from '@/composables/useVolume'
 import ControlCenterFlyout from './ControlCenterFlyout.vue'
-import { closeFlyout, onFlyoutClosed, onPanelShown } from './control'
+import { closeFlyout, onFlyoutClosed, onFlyoutOpened, onPanelShown } from './control'
 import MediaFlyout from './MediaFlyout.vue'
 import NetworkFlyout from './NetworkFlyout.vue'
 import PaneFlyout from './PaneFlyout.vue'
@@ -35,18 +35,23 @@ useRadios()
 useAppearance()
 const panel = useRustValue<Panel | null>('flyout-panel-changed', 'flyout_panel', null)
 
-const closed = ref(false)
-const entering = ref(true)
+const state = ref<'entering' | 'open' | 'closed'>('entering')
 
-// A panel that takes the place of another one does not enter: it would blink.
-function show() {
-  entering.value = closed.value
-  closed.value = false
+function onOpened() {
+  if (state.value === 'closed') {
+    state.value = 'entering'
+  }
 }
 
-function clear() {
-  entering.value = false
-  closed.value = true
+// Also when another panel takes the place of one that was still entering: it would blink.
+function onEntered() {
+  if (state.value === 'entering') {
+    state.value = 'open'
+  }
+}
+
+function onClosed() {
+  state.value = 'closed'
 }
 
 function closeOnEscape(event: KeyboardEvent) {
@@ -58,7 +63,7 @@ function closeOnEscape(event: KeyboardEvent) {
 let stops: (() => void)[] = []
 onMounted(() => {
   window.addEventListener('keydown', closeOnEscape)
-  stops = [onPanelShown(show), onFlyoutClosed(clear)]
+  stops = [onPanelShown(onEntered), onFlyoutOpened(onOpened), onFlyoutClosed(onClosed)]
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', closeOnEscape)
@@ -70,7 +75,7 @@ onUnmounted(() => {
   <component
     :is="PANELS[panel]"
     v-if="panel"
-    :class="{ 'flyout-panel--entering': entering, 'flyout-panel--closed': closed }"
-    @animationend.self="entering = false"
+    :class="`flyout-panel--${state}`"
+    @animationend.self="onEntered"
   />
 </template>
