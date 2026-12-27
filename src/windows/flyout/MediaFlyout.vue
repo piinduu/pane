@@ -235,7 +235,7 @@ onUnmounted(() => clearTimeout(seekTimer))
   background: var(--accent);
   appearance: none;
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity var(--motion-fast) var(--motion-ease);
 }
 
 .flyout__seek:enabled:hover::-webkit-slider-thumb,
@@ -270,6 +270,7 @@ onUnmounted(() => clearTimeout(seekTimer))
   background: none;
   color: inherit;
   font-size: 20px;
+  transition: background-color var(--motion-fast) var(--motion-ease);
 }
 
 .flyout__button:enabled:hover {

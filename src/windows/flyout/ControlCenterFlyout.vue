@@ -205,6 +205,7 @@ function toggle(kind: RadioKind) {
   color: inherit;
   font: inherit;
   text-align: left;
+  transition: background-color var(--motion-fast) var(--motion-ease);
 }
 
 .control-center__row {
@@ -240,8 +241,8 @@ function toggle(kind: RadioKind) {
   background: var(--control-tile);
   font-size: 16px;
   transition:
-    background-color 0.15s,
-    color 0.15s;
+    background-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease);
 }
 
 .control-center__switch--on {
@@ -293,11 +294,5 @@ function toggle(kind: RadioKind) {
 .control-center__button:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .control-center__switch {
-    transition: none;
-  }
 }
 </style>

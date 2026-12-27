@@ -153,6 +153,7 @@ onUnmounted(() => {
   background: none;
   color: inherit;
   font-size: 18px;
+  transition: background-color var(--motion-fast) var(--motion-ease);
 }
 
 .volume-control__mute:hover {

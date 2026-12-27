@@ -106,6 +106,7 @@ const status = computed(() => {
   color: inherit;
   font: inherit;
   font-size: 12px;
+  transition: background-color var(--motion-fast) var(--motion-ease);
 }
 
 .network-flyout__button:hover {

@@ -6,6 +6,7 @@
   background: none;
   color: inherit;
   font: inherit;
+  transition: background-color var(--motion-fast) var(--motion-ease);
 }
 
 .bar-button:hover {

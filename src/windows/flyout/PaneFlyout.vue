@@ -176,6 +176,7 @@ onUnmounted(() => {
   font: inherit;
   font-size: var(--font-size);
   text-align: left;
+  transition: background-color var(--motion-fast) var(--motion-ease);
 }
 
 .pane-menu__item:hover,
@@ -240,6 +241,7 @@ onUnmounted(() => {
   color: inherit;
   font: inherit;
   font-size: 12px;
+  transition: background-color var(--motion-fast) var(--motion-ease);
 }
 
 .pane-menu__answer--confirm {
