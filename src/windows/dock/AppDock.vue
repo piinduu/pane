@@ -16,6 +16,7 @@ import { activateApp, launchApp, useDockApps } from '@/composables/useDockApps'
 import StartIcon from '@/components/StartIcon.vue'
 import { openSystemPage } from '@/composables/systemPage'
 import { useElementSize, type Size } from '@/composables/useElementSize'
+import { useDockMove } from '@/composables/useDockMove'
 import { useDockScale } from '@/composables/useDockScale'
 import { useGlass } from '@/composables/useGlass'
 import { closeFlyoutAndHiddenIcons } from '@/windows/flyout/control'
@@ -137,6 +138,9 @@ function closePreviews() {
   }
 }
 
+// What showed above the dock stays behind on the monitor it leaves.
+const moving = useDockMove(forgetHover)
+
 // Start opens just above the dock, where its name would show under it, so the name hides until
 // the mouse leaves.
 const startOpened = ref(false)
@@ -255,9 +259,12 @@ function around(element: HTMLElement, room: number): ShownArea {
 // name or previews over the windows there.
 function forgetHoverWhenHidden() {
   if (document.hidden) {
-    closePreviews()
-    hoveredKey.value = null
+    forgetHover()
   }
+}
+function forgetHover() {
+  closePreviews()
+  hoveredKey.value = null
 }
 onMounted(() => {
   document.addEventListener('visibilitychange', forgetHoverWhenHidden)
@@ -306,7 +313,7 @@ function buttonAt(index: number | null): HTMLElement | undefined {
     v-if="apps"
     ref="frame"
     class="frame"
-    :class="glass ? ['frame--glass', `frame--${glass.tone}`] : []"
+    :class="[{ 'frame--moving': moving }, glass && ['frame--glass', `frame--${glass.tone}`]]"
   >
     <span
       v-if="hoveredName"
@@ -403,6 +410,13 @@ function buttonAt(index: number | null): HTMLElement | undefined {
   bottom: var(--dock-margin);
   width: max-content;
   padding: 0 var(--dock-room-x);
+  transition: opacity var(--motion-enter) var(--motion-ease);
+}
+
+/* Gone at once, and back with a fade once it is on the other monitor. */
+.frame--moving {
+  opacity: 0;
+  transition: none;
 }
 
 /* On glass the colours follow the wallpaper behind the dock, not the Windows theme. */

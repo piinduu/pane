@@ -23,6 +23,14 @@ vi.mock('@/composables/useElementSize', () => ({ useElementSize: () => size }))
 vi.mock('@/composables/useBackdrop', () => ({ useBackdrop: () => backdrop }))
 vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
 vi.mock('@/composables/useDockScale', () => ({ useDockScale: () => {} }))
+const moving = ref(false)
+let moveDock: () => void
+vi.mock('@/composables/useDockMove', () => ({
+  useDockMove: (onMove: () => void) => {
+    moveDock = onMove
+    return moving
+  },
+}))
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 const windowListeners = vi.hoisted(() => new Map<string, () => void>())
 vi.mock('@tauri-apps/api/webviewWindow', () => ({
@@ -75,6 +83,7 @@ describe('AppDock', () => {
     size.value = null
     backdrop.value = null
     glassAllowed.value = true
+    moving.value = false
     vi.clearAllMocks()
     invoke.mockImplementation(() => Promise.resolve())
   })
@@ -402,6 +411,22 @@ describe('AppDock', () => {
 
     expect(appButtons(wrapper)[0]!.classes()).toContain('dock__app--lifted')
     expect(wrapper.get('.dock__name').text()).toBe('Microsoft Edge')
+  })
+
+  it('is out of sight while it moves to another monitor, and leaves the name behind', async () => {
+    const wrapper = mount(AppDock)
+    await appButtons(wrapper)[0]!.trigger('pointerenter')
+    expect(wrapper.find('.dock__name').exists()).toBe(true)
+
+    moving.value = true
+    moveDock()
+    await nextTick()
+    expect(wrapper.get('.frame').classes()).toContain('frame--moving')
+    expect(wrapper.find('.dock__name').exists()).toBe(false)
+
+    moving.value = false
+    await nextTick()
+    expect(wrapper.get('.frame').classes()).not.toContain('frame--moving')
   })
 
   it('shows nothing past the dock when the page is hidden with the mouse over it', async () => {

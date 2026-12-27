@@ -130,6 +130,15 @@ pub struct Reach {
 /// Most areas past its band that a clipped window shows at once.
 pub const MAX_SHOWN: usize = 2;
 
+/// All that is left of a concealed window. With nothing at all left, WebView2 could take the page for
+/// covered and stop drawing it.
+const ONE_PIXEL: RECT = RECT {
+    left: 0,
+    top: 0,
+    right: 1,
+    bottom: 1,
+};
+
 /// Areas of a window past its band, in the window's pixels, that it shows and takes clicks in.
 /// Empty ones show nothing.
 type Shown = [RECT; MAX_SHOWN];
@@ -145,6 +154,7 @@ struct Dock {
     reach: Reach,
     /// A clipped window shows and takes clicks only in its band and these areas.
     clip: Option<Shown>,
+    concealed: bool,
 }
 
 impl Dock {
@@ -155,6 +165,9 @@ impl Dock {
 
     /// The parts of the window it shows, in its own coordinates, when it is clipped.
     fn region(self) -> Option<Vec<RECT>> {
+        if self.concealed {
+            return Some(vec![ONE_PIXEL]);
+        }
         let shown = self.shown();
         let band = RECT {
             left: self.window.left - shown.left,
@@ -223,6 +236,19 @@ pub fn set_clip(hwnd: HWND, areas: &[RECT]) -> windows::core::Result<()> {
     clip_again(hwnd, Some(before), dock)
 }
 
+/// Shows nothing of the bar's window, wherever it moves meanwhile, until it is called with `false`.
+pub fn conceal(hwnd: HWND, concealed: bool) -> windows::core::Result<()> {
+    let Some(before) = dock(hwnd).filter(|dock| dock.concealed != concealed) else {
+        return Ok(());
+    };
+    let dock = Dock {
+        concealed,
+        ..before
+    };
+    set_dock(hwnd, Some(dock));
+    clip_again(hwnd, Some(before), dock)
+}
+
 /// When to ask the shell for a band.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Reserve {
@@ -257,6 +283,7 @@ pub fn place(
         window: placement.window(requested),
         reach: before.map(|dock| dock.reach).unwrap_or_default(),
         clip: before.and_then(|dock| dock.clip),
+        concealed: before.is_some_and(|dock| dock.concealed),
     };
     let reserved = before
         .filter(|dock| dock.placement.same_band(placement) && dock.requested == requested)
@@ -678,6 +705,7 @@ mod tests {
                 across: true,
             },
             clip: Some([name, RECT::default()]),
+            concealed: false,
         };
 
         assert_eq!(
@@ -686,6 +714,12 @@ mod tests {
             Some(vec![(800, 40, 1120, 108), (100, 0, 200, 30)])
         );
         assert_eq!(Dock { clip: None, ..dock }.region(), None);
+
+        let concealed = Dock {
+            concealed: true,
+            ..dock
+        };
+        assert_eq!(concealed.region(), Some(vec![ONE_PIXEL]));
     }
 
     #[test]
