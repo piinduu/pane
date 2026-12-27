@@ -9,6 +9,18 @@
   box-shadow: var(--flyout-shadow);
 }
 
+/* It comes down from the bar by the room there is above it, or the window would cut its top. */
+.flyout-panel--entering {
+  animation: flyout-panel-enter var(--motion-enter) var(--motion-ease);
+}
+
+@keyframes flyout-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
 /* A picture that Rust blurred (`--backdrop`), stretched over the panel, with a tint on top for
    the text. */
 .flyout-panel--glass {

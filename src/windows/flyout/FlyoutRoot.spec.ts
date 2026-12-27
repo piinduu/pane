@@ -18,6 +18,11 @@ vi.mock('./VolumeFlyout.vue', () => ({
   default: { render: () => h('section', { class: 'volume' }) },
 }))
 
+function setVisibility(state: DocumentVisibilityState) {
+  Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
 describe('FlyoutRoot', () => {
   let wrapper: ReturnType<typeof mount> | undefined
 
@@ -51,6 +56,39 @@ describe('FlyoutRoot', () => {
     await nextTick()
     expect(wrapper.find('.volume').exists()).toBe(true)
     expect(wrapper.find('.network').exists()).toBe(false)
+  })
+
+  it('comes in when the flyout is shown, and only then', async () => {
+    setVisibility('hidden')
+    panel.value = 'media'
+    wrapper = mount(FlyoutRoot)
+    expect(wrapper.get('.media').classes()).not.toContain('flyout-panel--entering')
+
+    setVisibility('visible')
+    await nextTick()
+    expect(wrapper.get('.media').classes()).toContain('flyout-panel--entering')
+
+    await wrapper.get('.media').trigger('animationend')
+    expect(wrapper.get('.media').classes()).not.toContain('flyout-panel--entering')
+
+    panel.value = 'network'
+    await nextTick()
+    expect(wrapper.get('.network').classes()).not.toContain('flyout-panel--entering')
+  })
+
+  it('comes in again after closing halfway', async () => {
+    setVisibility('visible')
+    panel.value = 'media'
+    wrapper = mount(FlyoutRoot)
+    expect(wrapper.get('.media').classes()).toContain('flyout-panel--entering')
+
+    setVisibility('hidden')
+    await nextTick()
+    expect(wrapper.get('.media').classes()).not.toContain('flyout-panel--entering')
+
+    setVisibility('visible')
+    await nextTick()
+    expect(wrapper.get('.media').classes()).toContain('flyout-panel--entering')
   })
 
   it('closes with Escape', () => {

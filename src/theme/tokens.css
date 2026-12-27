@@ -7,6 +7,11 @@
   --text: rgb(0 0 0 / 0.88);
   --text-secondary: rgb(0 0 0 / 0.6);
 
+  /* How long a change of colour takes, how long a panel takes to come in, and the curve of both. */
+  --motion-fast: 120ms;
+  --motion-enter: 160ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+
   --glass-border: rgb(255 255 255 / 0.35);
   --glass-solid: rgb(243 243 243);
   --glass-saturation: 1.6;
