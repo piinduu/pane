@@ -8,6 +8,13 @@ const panel = ref<Panel | null>(null)
 const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()))
 vi.mock('@/composables/useRustValue', () => ({ useRustValue: () => panel }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
+const listeners = vi.hoisted(() => new Map<string, () => void>())
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: (event: string, callback: () => void) => {
+    listeners.set(event, callback)
+    return Promise.resolve(() => listeners.delete(event))
+  },
+}))
 vi.mock('./MediaFlyout.vue', () => ({
   default: { render: () => h('section', { class: 'media' }) },
 }))
@@ -18,9 +25,14 @@ vi.mock('./VolumeFlyout.vue', () => ({
   default: { render: () => h('section', { class: 'volume' }) },
 }))
 
-function setVisibility(state: DocumentVisibilityState) {
-  Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
-  document.dispatchEvent(new Event('visibilitychange'))
+async function fire(event: string) {
+  listeners.get(event)?.()
+  await nextTick()
+}
+
+function show(next: Panel) {
+  panel.value = next
+  return fire('flyout-panel-changed')
 }
 
 describe('FlyoutRoot', () => {
@@ -58,49 +70,43 @@ describe('FlyoutRoot', () => {
     expect(wrapper.find('.network').exists()).toBe(false)
   })
 
-  it('comes in when the flyout is shown, and only then', async () => {
-    setVisibility('hidden')
+  it('comes in when the flyout opens, and only then', async () => {
     panel.value = 'media'
     wrapper = mount(FlyoutRoot)
-    expect(wrapper.get('.media').classes()).not.toContain('flyout-panel--entering')
-
-    setVisibility('visible')
-    await nextTick()
     expect(wrapper.get('.media').classes()).toContain('flyout-panel--entering')
 
     await wrapper.get('.media').trigger('animationend')
     expect(wrapper.get('.media').classes()).not.toContain('flyout-panel--entering')
 
-    panel.value = 'network'
-    await nextTick()
+    await show('network')
     expect(wrapper.get('.network').classes()).not.toContain('flyout-panel--entering')
-  })
-
-  it('comes in again after closing halfway', async () => {
-    setVisibility('visible')
-    panel.value = 'media'
-    wrapper = mount(FlyoutRoot)
-    expect(wrapper.get('.media').classes()).toContain('flyout-panel--entering')
-
-    setVisibility('hidden')
-    await nextTick()
-    expect(wrapper.get('.media').classes()).not.toContain('flyout-panel--entering')
-
-    setVisibility('visible')
-    await nextTick()
-    expect(wrapper.get('.media').classes()).toContain('flyout-panel--entering')
   })
 
   it('does not come in twice when another panel takes its place halfway', async () => {
-    setVisibility('visible')
-    wrapper = mount(FlyoutRoot)
     panel.value = 'media'
-    await nextTick()
+    wrapper = mount(FlyoutRoot)
+
+    await show('network')
+
+    expect(wrapper.get('.network').classes()).not.toContain('flyout-panel--entering')
+  })
+
+  it('is empty while closed and comes in again, with the same panel or another', async () => {
+    panel.value = 'media'
+    wrapper = mount(FlyoutRoot)
+
+    await fire('flyout-closed')
+    expect(wrapper.get('.media').classes()).toContain('flyout-panel--closed')
+    expect(wrapper.get('.media').classes()).not.toContain('flyout-panel--entering')
+
+    await show('media')
+    expect(wrapper.get('.media').classes()).not.toContain('flyout-panel--closed')
     expect(wrapper.get('.media').classes()).toContain('flyout-panel--entering')
 
-    panel.value = 'network'
-    await nextTick()
-    expect(wrapper.get('.network').classes()).not.toContain('flyout-panel--entering')
+    await fire('flyout-closed')
+    await show('network')
+    expect(wrapper.get('.network').classes()).not.toContain('flyout-panel--closed')
+    expect(wrapper.get('.network').classes()).toContain('flyout-panel--entering')
   })
 
   it('closes with Escape', () => {
