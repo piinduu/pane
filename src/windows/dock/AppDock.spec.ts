@@ -548,7 +548,7 @@ describe('AppDock', () => {
 
       expect(invoke).toHaveBeenCalledWith('focus_preview', { handle: 42 })
       expect(wrapper.find('.previews').exists()).toBe(false)
-      expect(invoke).toHaveBeenCalledWith('hide_previews')
+      expect(invoke).toHaveBeenCalledWith('hide_previews', { fade: true })
     })
 
     it('closes a window from its preview', async () => {
@@ -580,7 +580,7 @@ describe('AppDock', () => {
       await flushPromises()
 
       expect(wrapper.find('.previews').exists()).toBe(false)
-      expect(invoke).toHaveBeenCalledWith('hide_previews')
+      expect(invoke).toHaveBeenCalledWith('hide_previews', { fade: true })
       expect(lastShown()).toBe(0)
     })
 
@@ -640,6 +640,73 @@ describe('AppDock', () => {
       reply?.()
       await flushPromises()
       expect(wrapper.find('.previews--ready').exists()).toBe(true)
+    })
+
+    it('keeps the previews of an app until those of the next one are ready', async () => {
+      apps.value = [EDGE, TERMINAL, CODE]
+      const wrapper = await restOnTerminal()
+      let reply: (list: WindowPreview[]) => void = () => {}
+      invoke.mockImplementation(((command: string) =>
+        command === 'app_previews'
+          ? new Promise((resolve) => (reply = resolve))
+          : Promise.resolve()) as never)
+      invoke.mockClear()
+
+      await appButtons(wrapper)[2]!.trigger('pointerenter')
+      await flushPromises()
+      expect(wrapper.get('.previews--ready').attributes('aria-label')).toBe('Windows of Terminal')
+
+      reply([{ ...PREVIEW, window: 77 }])
+      await flushPromises()
+      expect(wrapper.findAll('.previews').map((el) => el.attributes('aria-label'))).toEqual([
+        'Windows of Visual Studio Code',
+      ])
+      expect(wrapper.find('.previews--ready').exists()).toBe(true)
+      expect(invoke).toHaveBeenLastCalledWith('show_previews', {
+        places: [expect.objectContaining({ window: 77 })],
+        fade: true,
+      })
+      expect(invoke).not.toHaveBeenCalledWith('hide_previews', expect.anything())
+    })
+
+    it('goes back to an app whose previews still show', async () => {
+      apps.value = [EDGE, TERMINAL, CODE]
+      const wrapper = await restOnTerminal()
+      invoke.mockImplementation(((command: string, args: { id?: string }) => {
+        if (command !== 'app_previews') {
+          return Promise.resolve()
+        }
+        return args.id === CODE.id ? new Promise(() => {}) : Promise.resolve([PREVIEW])
+      }) as never)
+
+      await appButtons(wrapper)[2]!.trigger('pointerenter')
+      await flushPromises()
+      invoke.mockClear()
+      await appButtons(wrapper)[1]!.trigger('pointerenter')
+      await flushPromises()
+
+      expect(wrapper.findAll('.previews')).toHaveLength(1)
+      expect(wrapper.get('.previews--ready').attributes('aria-label')).toBe('Windows of Terminal')
+      // Rust has listed the windows of the other app meanwhile, and would refuse to show these.
+      const commands = (invoke.mock.calls as unknown as [string][]).map(([command]) => command)
+      expect(commands.filter((command) => command !== 'set_dock_shown')).toEqual([
+        'app_previews',
+        'show_previews',
+      ])
+    })
+
+    it('closes when the windows of the next app cannot be read', async () => {
+      apps.value = [EDGE, TERMINAL, CODE]
+      const wrapper = await restOnTerminal()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      invoke.mockImplementation(((command: string) =>
+        command === 'app_previews' ? Promise.reject(new Error('no')) : Promise.resolve()) as never)
+
+      await appButtons(wrapper)[2]!.trigger('pointerenter')
+      await flushPromises()
+
+      expect(wrapper.find('.previews').exists()).toBe(false)
+      vi.mocked(console.error).mockRestore()
     })
 
     it('closes when the mouse moves to Start', async () => {

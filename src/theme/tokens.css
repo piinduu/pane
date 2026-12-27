@@ -97,8 +97,8 @@
   /* The icon under the mouse rises by this much. With its 1.1 growth it must still fit in
      `--dock-padding-top`, or the top of the window cuts it. */
   --dock-lift: calc(4px * var(--dock-scale));
-  /* How long a name or the previews take to fade in. Rust fades the live windows the same
-     (`FADE` in `src-tauri/src/desktop/previews.rs`). */
+  /* How long a name or the previews take to fade. Rust fades the live windows the same, with
+     `--motion-ease` too (`src-tauri/src/desktop/fade.rs`). */
   --dock-fade: 120ms;
   /* From one wallpaper to the next. */
   --dock-glass-fade: 400ms;

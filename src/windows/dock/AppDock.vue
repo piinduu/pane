@@ -1,21 +1,12 @@
 <script setup lang="ts">
 import { invoke } from '@tauri-apps/api/core'
-import {
-  computed,
-  onMounted,
-  onUnmounted,
-  ref,
-  shallowRef,
-  useTemplateRef,
-  watch,
-  nextTick,
-} from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useBackdrop } from '@/composables/useBackdrop'
 import type { DockApp } from '@/bindings/DockApp'
 import { activateApp, launchApp, useDockApps } from '@/composables/useDockApps'
 import StartIcon from '@/components/StartIcon.vue'
 import { openSystemPage } from '@/composables/systemPage'
-import { useElementSize, type Size } from '@/composables/useElementSize'
+import { useElementSize } from '@/composables/useElementSize'
 import { GLIDE_MS, isLeaving, markLeaving, useDockGlide } from '@/composables/useDockGlide'
 import { useDockMove } from '@/composables/useDockMove'
 import { useDockScale } from '@/composables/useDockScale'
@@ -23,7 +14,13 @@ import { useGlass } from '@/composables/useGlass'
 import { closeFlyoutAndHiddenIcons } from '@/windows/flyout/control'
 import DockPreviews from './DockPreviews.vue'
 import type { ShownArea } from '@/bindings/ShownArea'
-import { centredWithin, hidePreviews, PREVIEW_ROOM } from './previews'
+import {
+  centredWithin,
+  clearPreviews,
+  hidePreviews,
+  PREVIEW_ROOM,
+  type PreviewSpot,
+} from './previews'
 
 /** Room the window shows around a name, for its shadow. */
 const NAME_SHADOW = 16
@@ -104,10 +101,18 @@ watch(hovered, (index) => {
 // The previews of a running app's windows show once the mouse rests on it, and then follow the
 // mouse from one running app to the next at once.
 const previewKey = ref<string | null>(null)
-const previewIndex = computed(() => indexOf(previewKey.value))
-const previewApp = computed(() =>
-  previewIndex.value === null ? undefined : apps.value?.[previewIndex.value],
-)
+/** The app whose previews the window shows: the one before `previewKey` until its own are ready. */
+const shownKey = ref<string | null>(null)
+const previewed = computed(() => {
+  if (previewKey.value === null) {
+    return []
+  }
+  return [...new Set([shownKey.value, previewKey.value])].flatMap((key) => {
+    const index = indexOf(key)
+    const app = index === null ? undefined : apps.value?.[index]
+    return key !== null && index !== null && app ? [{ key, index, app }] : []
+  })
+})
 let previewTimer: ReturnType<typeof setTimeout> | undefined
 watch(hoveredKey, (key) => {
   clearTimeout(previewTimer)
@@ -143,14 +148,11 @@ function leavePreviews() {
   leave()
 }
 
-const previewSize = shallowRef<Size | null>(null)
-const previewLeft = ref<number | null>(null)
-
 function closePreviews() {
   clearTimeout(previewTimer)
   previewKey.value = null
-  previewSize.value = null
-  previewLeft.value = null
+  shownKey.value = null
+  hidePreviews()
   // Previews that go from under the mouse never hear it leave.
   if (overPreviews) {
     overPreviews = false
@@ -174,39 +176,33 @@ function activate(app: DockApp) {
   activateApp(app.id)
 }
 
-function onPreviewSize(size: Size | null) {
-  if (size === null) {
-    closePreviews()
-  } else {
-    previewSize.value = size
-  }
-}
-
-const previews = useTemplateRef<{ $el: unknown }>('previews')
 const nameLeft = ref(0)
 
-// Centred over its icon but kept on the screen, which the window spans.
+const previewSpots = ref(new Map<string, PreviewSpot>())
 watch(
-  [previewSize, previewIndex, size],
+  [previewed, size],
   () => {
-    const button = buttonAt(previewIndex.value)
-    if (!button || !frame.value || !previewSize.value) {
+    if (!frame.value) {
       return
     }
-    const bounds = frame.value.getBoundingClientRect()
-    previewLeft.value = centredWithin(
-      centreOf(button),
-      previewSize.value.width,
-      PREVIEW_ROOM - bounds.left,
-      window.innerWidth - bounds.left - PREVIEW_ROOM,
-    )
+    const { left } = frame.value.getBoundingClientRect()
+    const min = PREVIEW_ROOM - left
+    const max = window.innerWidth - left - PREVIEW_ROOM
+    const spots = new Map<string, PreviewSpot>()
+    for (const { key, index } of previewed.value) {
+      const button = buttonAt(index)
+      if (button) {
+        spots.set(key, { centre: centreOf(button), min, max })
+      }
+    }
+    previewSpots.value = spots
   },
   { flush: 'post' },
 )
 
 // The name stays until the previews show, and does not come back between two running apps.
 const hoveredName = computed(() => {
-  if (previewKey.value !== null && shownPreviews.value !== null) {
+  if (shownKey.value !== null) {
     return undefined
   }
   if (hoveredKey.value === START) {
@@ -219,59 +215,79 @@ const hoveredName = computed(() => {
 // mouse makes the page hear it leave and enter again, and the dock would bob up and down. Rust
 // clips away all of it but the dock and what the page shows past it, so the rest covers nothing.
 const nameTag = useTemplateRef<HTMLElement>('nameTag')
-const shownPreviews = ref<string | null>(null)
 let shownAreas = ''
 let latestShow = 0
+let windowShowsAreas = true
+/** The app under the mouse, once its previews are laid out. */
+let laidOutKey: string | undefined
 let measuring = false
 watch(
   // The size too: the dock stays centred, so what shows above it moves as it grows or shrinks.
-  [nameTag, () => previews.value?.$el, previewLeft, previewSize, hoveredName, nameLeft, size],
-  () => {
-    // Measured once everything has moved: the name and the previews are placed by other watchers
-    // that run after this one.
-    if (!measuring) {
-      measuring = true
-      void nextTick(showAreas)
-    }
-  },
+  [nameTag, previewed, hoveredName, nameLeft, size, moving],
+  measureAreas,
   { immediate: true },
 )
+function measureAreas() {
+  // Measured once everything has moved: the name and the previews are placed by other watchers
+  // that run after the one that calls this.
+  if (!measuring) {
+    measuring = true
+    void nextTick(showAreas)
+  }
+}
 function showAreas() {
   measuring = false
   const areas: ShownArea[] = []
   if (nameTag.value) {
-    areas.push(around(nameTag.value, NAME_SHADOW))
+    areas.push(around([nameTag.value], NAME_SHADOW))
   }
-  const element = previews.value?.$el
-  const laidOut = element instanceof HTMLElement && previewLeft.value !== null
-  if (laidOut) {
-    areas.push(around(element, PREVIEW_ROOM))
+  // In the page and not in `previewed`: the ones that fade out show too. But a hidden page never ends
+  // that fade, and those of a dock that moves were on the monitor it left.
+  const previews =
+    document.hidden || moving.value
+      ? []
+      : [...(frame.value?.querySelectorAll<HTMLElement>('.previews--placed') ?? [])]
+  if (previews.length > 0) {
+    areas.push(around(previews, PREVIEW_ROOM))
   }
+  laidOutKey = previews.find(
+    (element) => !isLeaving(element) && element.dataset.key === previewKey.value,
+  )?.dataset.key
   const key = JSON.stringify(areas)
   if (key === shownAreas) {
+    // Fewer windows than the app before fit in the room of its previews.
+    if (windowShowsAreas) {
+      showLaidOut()
+    }
     return
   }
   shownAreas = key
+  windowShowsAreas = false
   const request = ++latestShow
-  const shown = laidOut ? previewKey.value : null
   invoke('set_dock_shown', { areas })
     .then(() => {
       if (request === latestShow) {
-        shownPreviews.value = shown
+        windowShowsAreas = true
+        showLaidOut()
       }
     })
     .catch((error: unknown) => {
       console.error('the dock could not show what it has above it:', error)
     })
 }
-// Once the window shows them; they keep showing while they change.
-const previewsReady = computed(
-  () => previewKey.value !== null && shownPreviews.value === previewKey.value,
-)
+function showLaidOut() {
+  if (laidOutKey !== undefined && laidOutKey === previewKey.value) {
+    shownKey.value = laidOutKey
+  }
+}
 
-function around(element: HTMLElement, room: number): ShownArea {
-  const { left, top, width, height } = element.getBoundingClientRect()
-  return { left: left - room, top: top - room, width: width + 2 * room, height: height + 2 * room }
+function around(elements: HTMLElement[], room: number): ShownArea {
+  const boxes = elements.map((element) => element.getBoundingClientRect())
+  const left = Math.min(...boxes.map((box) => box.left)) - room
+  const top = Math.min(...boxes.map((box) => box.top)) - room
+  const right = Math.max(...boxes.map((box) => box.left + box.width)) + room
+  const bottom = Math.max(...boxes.map((box) => box.top + box.height)) + room
+  return { left, top, width: right - left, height: bottom - top }
 }
 
 // A hidden page may never hear the mouse leave, and the window would come back still showing a
@@ -288,7 +304,7 @@ function forgetHover() {
 onMounted(() => {
   document.addEventListener('visibilitychange', forgetHoverWhenHidden)
   // Thumbnails Rust kept from before a reload of the page would show over it.
-  hidePreviews(true)
+  clearPreviews()
 })
 onUnmounted(() => {
   document.removeEventListener('visibilitychange', forgetHoverWhenHidden)
@@ -348,23 +364,27 @@ function centreOf(button: HTMLElement): number {
     >
       {{ hoveredName }}
     </span>
-    <DockPreviews
-      v-if="previewApp && previewKey"
-      :id="previewApp.id"
-      ref="previews"
-      :key="previewKey"
-      class="dock__previews"
-      :left="previewLeft ?? 0"
-      :name="previewApp.name"
-      :icon="previewApp.icon"
-      :tone="glass?.tone ?? null"
-      :ready="previewsReady"
-      @size="onPreviewSize"
-      @done="closePreviews"
-      @pointerenter="enterPreviews"
-      @pointerleave="leavePreviews"
-      @pointerdown="closeFlyoutAndHiddenIcons"
-    />
+    <TransitionGroup name="dock-previews" @before-leave="markLeaving" @after-leave="measureAreas">
+      <DockPreviews
+        v-for="{ key, app } in previewed"
+        :id="app.id"
+        :key="key"
+        class="dock__previews"
+        :data-key="key"
+        :spot="previewSpots.get(key) ?? null"
+        :name="app.name"
+        :icon="app.icon"
+        :tone="glass?.tone ?? null"
+        :current="key === previewKey"
+        :ready="key === shownKey"
+        @placed="measureAreas"
+        @empty="closePreviews"
+        @done="closePreviews"
+        @pointerenter="enterPreviews"
+        @pointerleave="leavePreviews"
+        @pointerdown="closeFlyoutAndHiddenIcons"
+      />
+    </TransitionGroup>
     <TransitionGroup
       tag="nav"
       name="dock-item"
@@ -642,6 +662,14 @@ function centreOf(button: HTMLElement): number {
   bottom: calc(100% + var(--dock-label-gap));
 }
 
+.dock-previews-leave-active {
+  pointer-events: none;
+}
+
+.dock__previews.dock-previews-leave-to {
+  opacity: 0;
+}
+
 /* Above the dock there can be windows, which the page cannot blur, so the name is nearly
    opaque. It still takes the dock's tone. */
 .dock__name {
@@ -658,7 +686,7 @@ function centreOf(button: HTMLElement): number {
   text-overflow: ellipsis;
   font-size: 12px;
   pointer-events: none;
-  animation: dock-fade-in var(--dock-fade) ease-out;
+  animation: dock-fade-in var(--dock-fade) var(--motion-ease);
 }
 
 @keyframes dock-fade-in {
