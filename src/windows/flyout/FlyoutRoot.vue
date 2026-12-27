@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, type Component } from 'vue'
+import { onMounted, onUnmounted, ref, watch, type Component } from 'vue'
 import type { Panel } from '@/bindings/Panel'
 import { useAppearance } from '@/composables/useAppearance'
 import { useBackdrop } from '@/composables/useBackdrop'
@@ -41,6 +41,12 @@ const entering = ref(document.visibilityState === 'visible')
 function enterWhenShown() {
   entering.value = document.visibilityState === 'visible'
 }
+
+watch(panel, (_, replaced) => {
+  if (replaced) {
+    entering.value = false
+  }
+})
 
 function closeOnEscape(event: KeyboardEvent) {
   if (event.key === 'Escape') {

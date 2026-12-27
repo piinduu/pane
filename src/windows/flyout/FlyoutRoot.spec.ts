@@ -91,6 +91,18 @@ describe('FlyoutRoot', () => {
     expect(wrapper.get('.media').classes()).toContain('flyout-panel--entering')
   })
 
+  it('does not come in twice when another panel takes its place halfway', async () => {
+    setVisibility('visible')
+    wrapper = mount(FlyoutRoot)
+    panel.value = 'media'
+    await nextTick()
+    expect(wrapper.get('.media').classes()).toContain('flyout-panel--entering')
+
+    panel.value = 'network'
+    await nextTick()
+    expect(wrapper.get('.network').classes()).not.toContain('flyout-panel--entering')
+  })
+
   it('closes with Escape', () => {
     wrapper = mount(FlyoutRoot, { attachTo: document.body })
 
