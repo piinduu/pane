@@ -1,7 +1,6 @@
-//! The dock: the pinned apps in a bar at the bottom of one monitor. It is on the primary monitor
-//! until the mouse rests against the bottom edge of another. It leaves whichever monitor a
-//! fullscreen app covers, and goes back to the primary one when a fullscreen app leaves that
-//! one. Like the menu bars it reserves its band of the screen, so maximised windows end above it.
+//! The dock: the pinned apps in a bar at the bottom of one monitor. It is on the primary monitor,
+//! and on another one only while a fullscreen app covers the primary. Like the menu bars it
+//! reserves its band of the screen, so maximised windows end above it.
 
 use std::cell::{Cell, RefCell};
 
@@ -52,9 +51,6 @@ thread_local! {
     /// What the page last showed past the dock. The rest of the window is clipped away.
     static SHOWN: RefCell<Vec<ShownArea>> = const { RefCell::new(Vec::new()) };
     static PLACED_ON: Cell<Option<RECT>> = const { Cell::new(None) };
-    /// The monitor the user called the dock to, until a fullscreen app leaves the primary one.
-    static PREFERRED: Cell<Option<RECT>> = const { Cell::new(None) };
-    static PRIMARY_COVERED: Cell<bool> = const { Cell::new(false) };
     /// What `dock.size` in `config.toml` makes of the size the monitor gives the dock.
     static USER_SIZE: Cell<f64> = const { Cell::new(1.0) };
     static SCALE_SENT: Cell<Option<f64>> = const { Cell::new(None) };
@@ -212,21 +208,9 @@ fn tell_size(app: &AppHandle, size: f64) {
     }
 }
 
-/// Makes `monitor` the one the dock belongs on, wherever a fullscreen app does not keep it from
-/// being there. It moves there on the next `follow`.
-pub fn prefer(monitor: RECT) {
-    PREFERRED.set(Some(monitor));
-}
-
-/// Moves the dock to the monitor it belongs on after the user has called it to another, or a
-/// fullscreen app has covered the one it was on or stopped covering the one it belongs on. Ends
-/// the call when a fullscreen app has left the primary monitor.
+/// Moves the dock to the monitor it belongs on after a fullscreen app has covered the one it was on
+/// or left the primary one.
 pub fn follow(app: &AppHandle) {
-    if let Some(primary) = primary_monitor(app) {
-        let covered = covered_rects().contains(&monitor::rect_of(&primary));
-        let was_covered = PRIMARY_COVERED.replace(covered);
-        PREFERRED.set(call_still_standing(PREFERRED.get(), was_covered, covered));
-    }
     let Some(monitor) = dock_monitor(app) else {
         return;
     };
@@ -343,35 +327,20 @@ pub fn unregister(app: &AppHandle) {
     }
 }
 
-/// The monitors where the mouse resting against the bottom edge calls the dock: all but the one it
-/// is on, and those a fullscreen app covers, where a window over the game would only get in the way.
-pub fn edges(app: &AppHandle) -> Vec<RECT> {
-    if SUSPENDED.get() {
-        return Vec::new();
-    }
-    let Some(here) = dock_monitor(app).map(|monitor| monitor::rect_of(&monitor)) else {
-        return Vec::new();
-    };
-    let monitors: Vec<RECT> = listed_monitors(app).iter().map(monitor::rect_of).collect();
-    edge_monitors(&monitors, here, &covered_rects())
-}
-
-fn edge_monitors(monitors: &[RECT], here: RECT, covered: &[RECT]) -> Vec<RECT> {
-    monitors
-        .iter()
-        .filter(|monitor| **monitor != here && !covered.contains(monitor))
-        .copied()
-        .collect()
-}
-
-/// The monitor the dock belongs on: the one it was called to, or else the primary one, unless a
-/// fullscreen app covers that; then the first other one it does not cover.
 fn dock_monitor(app: &AppHandle) -> Option<Monitor> {
     let primary = primary_monitor(app)?;
     let monitors = listed_monitors(app);
     let rects: Vec<RECT> = monitors.iter().map(monitor::rect_of).collect();
-    let preferred = preferred_of(&rects, PREFERRED.get(), monitor::rect_of(&primary));
-    let chosen = choose(&rects, preferred, &covered_rects(), PLACED_ON.get());
+    let covered: Vec<RECT> = fullscreen::covered()
+        .into_iter()
+        .filter_map(monitor::rect)
+        .collect();
+    let chosen = choose(
+        &rects,
+        monitor::rect_of(&primary),
+        &covered,
+        PLACED_ON.get(),
+    );
     Some(
         monitors
             .into_iter()
@@ -386,42 +355,18 @@ fn listed_monitors(app: &AppHandle) -> Vec<Monitor> {
         .unwrap_or_default()
 }
 
-fn covered_rects() -> Vec<RECT> {
-    fullscreen::covered()
-        .into_iter()
-        .filter_map(monitor::rect)
-        .collect()
-}
-
-/// A call to another monitor ends when a fullscreen app leaves the primary one. Otherwise a call
-/// made before or during a game would keep the dock away long after it.
-fn call_still_standing(
-    called_to: Option<RECT>,
-    primary_was_covered: bool,
-    primary_is_covered: bool,
-) -> Option<RECT> {
-    called_to.filter(|_| !primary_was_covered || primary_is_covered)
-}
-
-/// The monitor the dock was called to, if it is still there, and else the primary one.
-fn preferred_of(monitors: &[RECT], called_to: Option<RECT>, primary: RECT) -> RECT {
-    called_to
-        .filter(|monitor| monitors.contains(monitor))
-        .unwrap_or(primary)
-}
-
-/// `preferred` unless a fullscreen app covers it; then the first of `monitors` that none covers,
+/// `primary` unless a fullscreen app covers it; then the first of `monitors` that none covers,
 /// and if all are covered, the one the dock is on (it is hidden there anyway).
-fn choose(monitors: &[RECT], preferred: RECT, covered: &[RECT], current: Option<RECT>) -> RECT {
-    if !covered.contains(&preferred) {
-        return preferred;
+fn choose(monitors: &[RECT], primary: RECT, covered: &[RECT], current: Option<RECT>) -> RECT {
+    if !covered.contains(&primary) {
+        return primary;
     }
     monitors
         .iter()
         .find(|monitor| !covered.contains(monitor))
         .copied()
         .or(current)
-        .unwrap_or(preferred)
+        .unwrap_or(primary)
 }
 
 fn primary_monitor(app: &AppHandle) -> Option<Monitor> {
@@ -471,54 +416,6 @@ mod tests {
     const THIRD: RECT = monitor_between(1920, 3840);
 
     #[test]
-    fn the_monitors_without_the_dock_get_a_strip() {
-        let edges = edge_monitors(&[PRIMARY, SECOND, THIRD], PRIMARY, &[]);
-        assert_eq!(edges, [SECOND, THIRD]);
-    }
-
-    #[test]
-    fn a_monitor_that_a_fullscreen_app_covers_gets_no_strip() {
-        let edges = edge_monitors(&[PRIMARY, SECOND, THIRD], PRIMARY, &[SECOND]);
-        assert_eq!(edges, [THIRD]);
-    }
-
-    #[test]
-    fn the_dock_goes_where_it_was_called_when_that_monitor_is_there() {
-        let preferred = preferred_of(&[PRIMARY, SECOND], Some(SECOND), PRIMARY);
-        assert_eq!(preferred, SECOND);
-    }
-
-    #[test]
-    fn the_dock_goes_to_the_primary_monitor_when_none_called_it() {
-        assert_eq!(preferred_of(&[PRIMARY, SECOND], None, PRIMARY), PRIMARY);
-    }
-
-    #[test]
-    fn the_dock_goes_to_the_primary_monitor_when_the_one_it_was_called_to_is_gone() {
-        let preferred = preferred_of(&[PRIMARY], Some(SECOND), PRIMARY);
-        assert_eq!(preferred, PRIMARY);
-    }
-
-    #[test]
-    fn a_call_ends_when_a_fullscreen_app_leaves_the_primary_monitor() {
-        assert_eq!(call_still_standing(Some(SECOND), true, false), None);
-    }
-
-    #[test]
-    fn a_call_stands_while_the_primary_monitor_stays_as_it_is() {
-        assert_eq!(
-            call_still_standing(Some(SECOND), false, false),
-            Some(SECOND)
-        );
-        assert_eq!(call_still_standing(Some(THIRD), true, true), Some(THIRD));
-    }
-
-    #[test]
-    fn a_call_stands_when_a_fullscreen_app_covers_the_primary_monitor() {
-        assert_eq!(call_still_standing(Some(THIRD), false, true), Some(THIRD));
-    }
-
-    #[test]
     fn the_dock_stays_on_the_primary_monitor_when_nothing_covers_it() {
         let chosen = choose(&[PRIMARY, SECOND], PRIMARY, &[SECOND], Some(SECOND));
         assert_eq!(chosen, PRIMARY);
@@ -558,7 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn the_dock_with_no_place_yet_takes_the_preferred_monitor_when_all_are_covered() {
+    fn the_dock_with_no_place_yet_takes_the_primary_monitor_when_all_are_covered() {
         let chosen = choose(&[PRIMARY], PRIMARY, &[PRIMARY], None);
         assert_eq!(chosen, PRIMARY);
     }

@@ -18,8 +18,8 @@ transparency effects off or battery saver on, Pane falls back to a solid backgro
   restart, shut down, sign out or quit Pane.
 - **Dock** at the bottom of one monitor at a time. It shows the apps pinned in `config.toml`
   and a mark under the ones that are running, opens live previews of an app's windows, and has a
-  button for Start. It moves to the monitor where the mouse rests against the bottom edge, and
-  leaves a monitor that a fullscreen app covers.
+  button for Start. It stays on the primary monitor and moves to another one only while a
+  fullscreen app covers the primary.
 - **Windows taskbar** hidden while Pane runs and put back when it exits, also after a crash or a
   restart of Explorer. Pane does not replace `explorer.exe`.
 - **Autostart**: a release build starts at sign-in, through a scheduled task that the uninstaller
