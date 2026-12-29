@@ -9,9 +9,9 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWi
 use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZESTART,
     EVENT_SYSTEM_MOVESIZEEND, GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetWindowLongPtrW,
-    GetWindowRect, IsIconic, IsWindow, IsWindowVisible, IsZoomed, OBJID_WINDOW,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_CAPTION, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_THICKFRAME,
+    GetWindowRect, IsIconic, IsWindow, IsWindowVisible, IsZoomed, OBJID_WINDOW, SWP_ASYNCWINDOWPOS,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WS_CAPTION, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_THICKFRAME,
 };
 
 use super::monitor;
@@ -30,6 +30,8 @@ struct Hold {
 struct Holder {
     window: HWND,
     hold: Hold,
+    /// Times in a row that it has been moved back to its monitor's corner.
+    moves: u8,
     _hooks: Hooks,
 }
 
@@ -52,6 +54,9 @@ const APP_EVENTS: [u32; 4] = [
     // A game in a window dragged to another monitor keeps the focus.
     EVENT_SYSTEM_MOVESIZEEND,
 ];
+
+// A game that still is not in place after this many moves wants to be where it is.
+const MAX_MOVES: u8 = 5;
 
 thread_local! {
     static APPS: RefCell<Vec<Holder>> = const { RefCell::new(Vec::new()) };
@@ -122,6 +127,50 @@ pub fn release() {
     refresh();
 }
 
+pub fn any_game() -> bool {
+    APPS.with_borrow(|apps| apps.iter().any(|app| app.hold.game))
+}
+
+/// Moves back the games that Windows has pushed below the menu bar.
+pub fn straighten() {
+    let mut pushed = Vec::new();
+    APPS.with_borrow_mut(|apps| {
+        for app in apps.iter_mut().filter(|app| app.hold.game) {
+            let monitor = app.hold.monitor;
+            let (Some(rect), Some(bounds), Some(work_area)) = (
+                window_rect(app.window),
+                monitor::rect(monitor),
+                monitor::work_area(monitor),
+            ) else {
+                continue;
+            };
+            // One on its way to another monitor is still held on the old one for a moment.
+            let in_its_monitor = is_on_screen(app.window) && monitor::of(app.window) == monitor;
+            if !in_its_monitor || !is_pushed(rect, bounds, work_area) {
+                app.moves = 0;
+            } else if app.moves < MAX_MOVES {
+                app.moves += 1;
+                pushed.push((app.window, bounds));
+            }
+        }
+    });
+    for (window, bounds) in pushed {
+        // Fails for a game that runs as administrator, which then stays where it is.
+        let _ = unsafe {
+            SetWindowPos(
+                window,
+                None,
+                bounds.left,
+                bounds.top,
+                0,
+                0,
+                // Async: a game that is loading must not hold up the bars.
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+            )
+        };
+    }
+}
+
 fn is_gone(app: &Holder, taken_over: Option<HMONITOR>) -> bool {
     !still_holds(app) || taken_over == Some(app.hold.monitor)
 }
@@ -151,6 +200,7 @@ fn track(apps: &mut Vec<Holder>, window: HWND, hold: Hold) {
     apps.push(Holder {
         window,
         hold,
+        moves: 0,
         _hooks: hooks,
     });
 }
@@ -209,6 +259,16 @@ fn still_holds(app: &Holder) -> bool {
         && (covers(rect, bounds)
             || is_collapsed(rect)
             || (game && monitor::of(app.window) == monitor))
+}
+
+// Watch_Dogs in borderless mode is as big as the monitor, but starts at the bottom of the menu bar,
+// so its last rows are off the screen.
+fn is_pushed(rect: RECT, bounds: RECT, work_area: RECT) -> bool {
+    let size = |rect: RECT| (rect.right - rect.left, rect.bottom - rect.top);
+    size(rect) == size(bounds)
+        && rect.left == bounds.left
+        && rect.top > bounds.top
+        && rect.top <= work_area.top
 }
 
 // League of Legends in exclusive fullscreen shrinks its window to a single pixel while it is
@@ -306,6 +366,13 @@ mod tests {
         bottom: 1440,
     };
 
+    const WORK_AREA: RECT = RECT {
+        left: 0,
+        top: 32,
+        right: 2560,
+        bottom: 1340,
+    };
+
     #[test]
     fn turning_the_search_off_reports_a_change_once() {
         assert!(set_enabled(false));
@@ -335,6 +402,35 @@ mod tests {
             right: 200,
             ..pixel
         }));
+    }
+
+    #[test]
+    fn a_game_as_big_as_the_monitor_but_below_the_menu_bar_is_pushed() {
+        let below = RECT {
+            top: 32,
+            bottom: 1472,
+            ..MONITOR
+        };
+        assert!(is_pushed(below, MONITOR, WORK_AREA));
+        assert!(!is_pushed(MONITOR, MONITOR, WORK_AREA));
+    }
+
+    #[test]
+    fn a_game_that_the_user_has_moved_is_not_pushed() {
+        let moved = |x, y| RECT {
+            left: MONITOR.left + x,
+            top: MONITOR.top + y,
+            right: MONITOR.right + x,
+            bottom: MONITOR.bottom + y,
+        };
+        assert!(!is_pushed(moved(200, 32), MONITOR, WORK_AREA));
+        assert!(!is_pushed(moved(0, 300), MONITOR, WORK_AREA));
+        assert!(!is_pushed(moved(-1920, 0), MONITOR, WORK_AREA));
+    }
+
+    #[test]
+    fn a_game_in_a_smaller_window_is_not_pushed() {
+        assert!(!is_pushed(WORK_AREA, MONITOR, WORK_AREA));
     }
 
     #[test]

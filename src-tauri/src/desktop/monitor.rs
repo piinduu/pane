@@ -9,13 +9,22 @@ pub fn of(window: HWND) -> HMONITOR {
 }
 
 pub fn rect(monitor: HMONITOR) -> Option<RECT> {
+    info(monitor).map(|info| info.rcMonitor)
+}
+
+/// What the app bars leave free of a monitor.
+pub fn work_area(monitor: HMONITOR) -> Option<RECT> {
+    info(monitor).map(|info| info.rcWork)
+}
+
+fn info(monitor: HMONITOR) -> Option<MONITORINFO> {
     let mut info = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
     unsafe { GetMonitorInfoW(monitor, &mut info) }
         .as_bool()
-        .then_some(info.rcMonitor)
+        .then_some(info)
 }
 
 /// The whole area of a monitor that Tauri listed, in physical pixels.
