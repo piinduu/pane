@@ -43,6 +43,11 @@ const LEAVE_MS: u32 = 260;
 /// Tells the page of a bar whether it is to be seen, for it to fade in or out.
 const IN_SIGHT_EVENT: &str = "in-sight-changed";
 
+// How often a game is checked while there is one. It can take its size long after it comes to the
+// front, or go to another monitor by itself, and no event tells without also firing for every move
+// of the mouse.
+const GAME_CHECK_MS: u32 = 1000;
+
 // The longest the dock waits for Explorer to turn on the taskbar's auto-hide.
 const TASKBAR_WAIT: Duration = Duration::from_secs(5);
 
@@ -75,6 +80,7 @@ thread_local! {
     static LEAVE_TIMER: Cell<usize> = const { Cell::new(0) };
     static DISPLAY_TIMER: Cell<usize> = const { Cell::new(0) };
     static RELEASE_TIMER: Cell<usize> = const { Cell::new(0) };
+    static GAME_TIMER: Cell<usize> = const { Cell::new(0) };
     static SYNCING: Cell<bool> = const { Cell::new(false) };
     static SYNC_AGAIN: Cell<bool> = const { Cell::new(false) };
     /// What the bottom of the screen is left to. `setup` starts as `Pane`: the settings come later.
@@ -256,6 +262,7 @@ pub fn teardown(app: &AppHandle) {
     if timer != 0 {
         let _ = unsafe { KillTimer(None, timer) };
     }
+    cancel_game_checks();
     fullscreen::unwatch();
     menubar::unregister_all(app);
     dock::unregister(app);
@@ -393,6 +400,7 @@ fn queue_monitor_sync() {
 fn on_fullscreen_changed() {
     let any_gone = fullscreen::refresh();
     fit_fullscreen();
+    look_after_games();
     if !any_gone {
         cancel_release();
     } else if RELEASE_TIMER.get() == 0 {
@@ -402,6 +410,31 @@ fn on_fullscreen_changed() {
         }
         RELEASE_TIMER.set(timer);
     }
+}
+
+fn look_after_games() {
+    if !fullscreen::any_game() {
+        cancel_game_checks();
+    } else if GAME_TIMER.get() == 0 {
+        fullscreen::straighten();
+        let timer = unsafe { SetTimer(None, 0, GAME_CHECK_MS, Some(on_game_check)) };
+        if timer == 0 {
+            log_error!("the place of a game could not be watched");
+        }
+        GAME_TIMER.set(timer);
+    }
+}
+
+fn cancel_game_checks() {
+    let timer = GAME_TIMER.take();
+    if timer != 0 {
+        let _ = unsafe { KillTimer(None, timer) };
+    }
+}
+
+unsafe extern "system" fn on_game_check(_window: HWND, _msg: u32, _timer: usize, _time: u32) {
+    fullscreen::straighten();
+    on_fullscreen_changed();
 }
 
 fn cancel_release() {
@@ -415,6 +448,7 @@ unsafe extern "system" fn on_release_settled(_window: HWND, _msg: u32, _timer: u
     cancel_release();
     fullscreen::release();
     fit_fullscreen();
+    look_after_games();
 }
 
 fn fit_fullscreen() {
