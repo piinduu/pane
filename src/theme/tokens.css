@@ -17,6 +17,9 @@
   --motion-fast: 120ms;
   --motion-enter: 160ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  /* The bars around a fullscreen app, and the dock on a new monitor. Slow at both ends: with `--motion-ease` half of it is over in two
+     frames. Rust hides their windows after `LEAVE_MS` in `src-tauri/src/desktop/mod.rs`. */
+  --bar-fade: 220ms ease-in-out;
 
   --glass-border: rgb(255 255 255 / 0.35);
   --glass-solid: rgb(243 243 243);
