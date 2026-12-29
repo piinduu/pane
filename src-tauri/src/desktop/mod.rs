@@ -330,7 +330,7 @@ fn repaint_dock_backdrop() {
 }
 
 // Runs inside a window procedure, and a menu bar must not destroy itself from its own, so the
-// work goes to a thread timer that the event loop runs later.
+// work waits for a timer.
 fn on_display_changed() {
     let timer = unsafe {
         SetTimer(
@@ -349,7 +349,21 @@ fn on_display_changed() {
 unsafe extern "system" fn on_display_settled(_window: HWND, _msg: u32, timer: usize, _time: u32) {
     let _ = unsafe { KillTimer(None, timer) };
     DISPLAY_TIMER.set(0);
-    sync_monitors();
+    queue_monitor_sync();
+}
+
+// Creating a WebView holds a lock of Tauri while it pumps messages. Outside the event loop, one that
+// destroys a window waits for that lock on the same thread, forever. Timers run outside it, and
+// `run_on_main_thread` runs at once if called from the main thread, so another thread calls it.
+fn queue_monitor_sync() {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = app.run_on_main_thread(sync_monitors) {
+            log_error!("the monitors could not be synced: {error}");
+        }
+    });
 }
 
 // Bars give way to a fullscreen app at once, and come back when it still looks gone a moment later.
