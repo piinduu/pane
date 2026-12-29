@@ -30,6 +30,10 @@ pub fn sync(app: &AppHandle, events: appbar::Events) -> Vec<String> {
         if !label.starts_with(LABEL_PREFIX) || wanted.contains(&label) {
             continue;
         }
+        // It goes only after this sync, and the bar that takes its place would be put below its band.
+        if let Ok(hwnd) = window.hwnd() {
+            appbar::remove(hwnd);
+        }
         match window.destroy() {
             Ok(()) => destroyed.push(label),
             Err(error) => log_error!("{label} could not be destroyed: {error}"),
