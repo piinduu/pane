@@ -28,7 +28,8 @@ const DEFAULT: &str = r#"# Pane settings. Changes apply as soon as the file is s
 [general]
 # Start Pane when you sign in. Turning it off removes the scheduled task that does it.
 autostart = true
-# Hide the menu bar and the dock on a monitor that a fullscreen app covers.
+# Hide the menu bar and the dock on a monitor with a fullscreen app or a game, also when the game
+# runs in a window. The dock moves to another monitor if there is one.
 hide_in_fullscreen = true
 # "pane" draws Pane's dock and hides the Windows taskbar. "windows" leaves the taskbar as it is and
 # draws no dock; the menu bar stays.

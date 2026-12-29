@@ -1,5 +1,5 @@
 //! The dock: the pinned apps in a bar at the bottom of one monitor. It is on the primary monitor,
-//! and on another one only while a fullscreen app covers the primary. Like the menu bars it
+//! and on another one only while a fullscreen app or a game has the primary. Like the menu bars it
 //! reserves its band of the screen, so maximised windows end above it.
 
 use std::cell::{Cell, RefCell};
@@ -248,8 +248,8 @@ fn tell_size(app: &AppHandle, size: f64) {
     }
 }
 
-/// Moves the dock to the monitor it belongs on after a fullscreen app has covered the one it was on
-/// or left the primary one.
+/// Moves the dock to the monitor it belongs on after a fullscreen app or a game has taken the one it
+/// was on or left the primary one.
 pub fn follow(app: &AppHandle) {
     let Some(monitor) = dock_monitor(app) else {
         return;
@@ -395,7 +395,7 @@ fn listed_monitors(app: &AppHandle) -> Vec<Monitor> {
         .unwrap_or_default()
 }
 
-/// `primary` unless a fullscreen app covers it; then the first of `monitors` that none covers,
+/// `primary` unless a fullscreen app or a game has it; then the first of `monitors` that none covers,
 /// and if all are covered, the one the dock is on (it is hidden there anyway).
 fn choose(monitors: &[RECT], primary: RECT, covered: &[RECT], current: Option<RECT>) -> RECT {
     if !covered.contains(&primary) {

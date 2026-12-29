@@ -70,7 +70,7 @@ impl AppIdentity {
 }
 
 /// AppIDs and paths are both case-insensitive in Windows.
-fn same_text(a: &str, b: &str) -> bool {
+pub fn same_text(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
@@ -265,14 +265,23 @@ fn window_app_id(window: HWND) -> Option<String> {
     string_property(&store, &PKEY_AppUserModel_ID)
 }
 
+/// The path of the program a process runs.
+pub fn program_of(process: u32) -> Option<String> {
+    with_process(process, program_path).flatten()
+}
+
 fn process_identity(process: u32) -> (Option<String>, Option<String>) {
-    let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) })
-    else {
-        return (None, None);
-    };
-    let identity = (process_app_id(handle), program_path(handle));
+    with_process(process, |handle| {
+        (process_app_id(handle), program_path(handle))
+    })
+    .unwrap_or_default()
+}
+
+fn with_process<T>(process: u32, ask: impl FnOnce(HANDLE) -> T) -> Option<T> {
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) }.ok()?;
+    let answer = ask(handle);
     let _ = unsafe { CloseHandle(handle) };
-    identity
+    Some(answer)
 }
 
 fn process_app_id(process: HANDLE) -> Option<String> {

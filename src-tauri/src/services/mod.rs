@@ -12,6 +12,7 @@ pub mod backdrop;
 pub mod battery;
 pub mod com;
 pub mod config;
+pub mod games;
 pub mod hidden_icons;
 mod imaging;
 pub mod ink;

@@ -1,3 +1,6 @@
+//! The apps that keep a monitor for themselves: the ones in fullscreen, and games, whose windows
+//! count at any size.
+
 use std::cell::{Cell, RefCell};
 
 use windows::Win32::Foundation::{HWND, RECT};
@@ -5,17 +8,28 @@ use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZESTART,
-    GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsIconic,
-    IsWindow, IsWindowVisible, IsZoomed, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WS_CAPTION, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_THICKFRAME,
+    EVENT_SYSTEM_MOVESIZEEND, GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetWindowLongPtrW,
+    GetWindowRect, IsIconic, IsWindow, IsWindowVisible, IsZoomed, OBJID_WINDOW,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_CAPTION, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_THICKFRAME,
 };
 
 use super::monitor;
+use crate::services::games::is_game;
 use crate::services::window::{class_name, is_cloaked, process_of};
 
-struct FullscreenApp {
-    window: HWND,
+/// A monitor that a window keeps for itself.
+#[derive(Clone, Copy)]
+struct Hold {
     monitor: HMONITOR,
+    /// A game keeps it at any size, another app only while it covers it.
+    game: bool,
+}
+
+/// A window that keeps a monitor, and what tells when it stops.
+struct Holder {
+    window: HWND,
+    hold: Hold,
     _hooks: Hooks,
 }
 
@@ -29,19 +43,21 @@ impl Drop for Hooks {
 
 // One hook per event: the range from DESTROY to HIDE also takes in SHOW, which fires for every
 // tooltip and menu of the app and would wake Pane for nothing.
-const APP_EVENTS: [u32; 3] = [
+const APP_EVENTS: [u32; 4] = [
     EVENT_OBJECT_DESTROY,
     EVENT_OBJECT_HIDE,
     // A game that minimizes itself after losing focus to another monitor fires neither DESTROY nor
     // HIDE, and by then the foreground has already moved on.
     EVENT_SYSTEM_MINIMIZESTART,
+    // A game in a window dragged to another monitor keeps the focus.
+    EVENT_SYSTEM_MOVESIZEEND,
 ];
 
 thread_local! {
-    static APPS: RefCell<Vec<FullscreenApp>> = const { RefCell::new(Vec::new()) };
+    static APPS: RefCell<Vec<Holder>> = const { RefCell::new(Vec::new()) };
     static FOREGROUND_HOOK: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
     static ON_CHANGE: Cell<Option<fn()>> = const { Cell::new(None) };
-    /// Whether a fullscreen app is looked for at all. The user can turn it off.
+    /// Whether fullscreen apps and games are looked for at all. The user can turn it off.
     static ENABLED: Cell<bool> = const { Cell::new(true) };
 }
 
@@ -60,8 +76,8 @@ pub fn unwatch() {
     APPS.take();
 }
 
-/// Looks for fullscreen apps again, or stops looking and forgets the ones it knew. Says whether
-/// that changed anything.
+/// Looks for fullscreen apps and games again, or stops looking and forgets the ones it knew. Says
+/// whether that changed anything.
 pub fn set_enabled(enabled: bool) -> bool {
     if ENABLED.replace(enabled) == enabled {
         return false;
@@ -72,26 +88,26 @@ pub fn set_enabled(enabled: bool) -> bool {
     true
 }
 
-/// The monitors a fullscreen app covers as of the last `refresh` or `release`.
+/// The monitors that a fullscreen app or a game keeps as of the last `refresh` or `release`.
 pub fn covered() -> Vec<HMONITOR> {
     APPS.with_borrow(|apps| monitors(apps))
 }
 
-/// Counts the app in front if it is fullscreen, and tells whether one already counted looks gone.
-/// That one still counts until `release`.
+/// Counts the app in front if it is fullscreen or a game, and tells whether one already counted
+/// looks gone. That one still counts until `release`.
 pub fn refresh() -> bool {
     if !ENABLED.get() {
         return false;
     }
     let foreground = unsafe { GetForegroundWindow() };
-    let filled = filled_monitor(foreground);
-    let taken_over = taken_over_monitor(foreground);
+    let held = hold_of(foreground);
+    let taken_over = taken_over_monitor(foreground, held);
 
     APPS.with_borrow_mut(|apps| {
-        if let Some(monitor) = filled
+        if let Some(hold) = held
             && !apps.iter().any(|app| app.window == foreground)
         {
-            track(apps, foreground, monitor);
+            track(apps, foreground, hold);
         }
         apps.iter().any(|app| is_gone(app, taken_over))
     })
@@ -99,26 +115,27 @@ pub fn refresh() -> bool {
 
 /// Stops counting the apps that are gone.
 pub fn release() {
-    let taken_over = taken_over_monitor(unsafe { GetForegroundWindow() });
+    let foreground = unsafe { GetForegroundWindow() };
+    let taken_over = taken_over_monitor(foreground, hold_of(foreground));
     APPS.with_borrow_mut(|apps| apps.retain(|app| !is_gone(app, taken_over)));
     // One that has only changed monitor is counted again on its new one.
     refresh();
 }
 
-fn is_gone(app: &FullscreenApp, taken_over: Option<HMONITOR>) -> bool {
-    !still_holds(app) || taken_over == Some(app.monitor)
+fn is_gone(app: &Holder, taken_over: Option<HMONITOR>) -> bool {
+    !still_holds(app) || taken_over == Some(app.hold.monitor)
 }
 
-/// The monitor where the user has moved on to `foreground`, a window that does not fill it.
-fn taken_over_monitor(foreground: HWND) -> Option<HMONITOR> {
+/// The monitor where the user has moved on to `foreground`, a window that does not keep it.
+fn taken_over_monitor(foreground: HWND, held: Option<Hold>) -> Option<HMONITOR> {
     let is_regular_window = !foreground.is_invalid()
         && !is_shell_ui(foreground)
         && !window_rect(foreground).is_some_and(is_collapsed)
-        && filled_monitor(foreground).is_none();
+        && held.is_none();
     is_regular_window.then(|| monitor::of(foreground))
 }
 
-fn track(apps: &mut Vec<FullscreenApp>, window: HWND, monitor: HMONITOR) {
+fn track(apps: &mut Vec<Holder>, window: HWND, hold: Hold) {
     // A process id of 0 means the window is already gone, and a hook on it would watch them all.
     let process = process_of(window);
     if process == 0 {
@@ -131,15 +148,15 @@ fn track(apps: &mut Vec<FullscreenApp>, window: HWND, monitor: HMONITOR) {
         };
         hooks.0.push(app_hook);
     }
-    apps.push(FullscreenApp {
+    apps.push(Holder {
         window,
-        monitor,
+        hold,
         _hooks: hooks,
     });
 }
 
-fn monitors(apps: &[FullscreenApp]) -> Vec<HMONITOR> {
-    apps.iter().map(|app| app.monitor).collect()
+fn monitors(apps: &[Holder]) -> Vec<HMONITOR> {
+    apps.iter().map(|app| app.hold.monitor).collect()
 }
 
 fn hook(event: u32, process: u32) -> Option<HWINEVENTHOOK> {
@@ -183,11 +200,15 @@ unsafe extern "system" fn on_event(
 // Some games get a title bar when they lose the focus, and then look like a maximized window with a
 // frame, although they still fill the monitor. Others collapse. Only the foreground window is held
 // to `fills`.
-fn still_holds(app: &FullscreenApp) -> bool {
-    let (Some(rect), Some(bounds)) = (window_rect(app.window), monitor::rect(app.monitor)) else {
+fn still_holds(app: &Holder) -> bool {
+    let Hold { monitor, game } = app.hold;
+    let (Some(rect), Some(bounds)) = (window_rect(app.window), monitor::rect(monitor)) else {
         return false;
     };
-    is_on_screen(app.window) && (covers(rect, bounds) || is_collapsed(rect))
+    is_on_screen(app.window)
+        && (covers(rect, bounds)
+            || is_collapsed(rect)
+            || (game && monitor::of(app.window) == monitor))
 }
 
 // League of Legends in exclusive fullscreen shrinks its window to a single pixel while it is
@@ -211,18 +232,26 @@ fn is_on_screen(window: HWND) -> bool {
     shown && !is_cloaked(window)
 }
 
-fn filled_monitor(window: HWND) -> Option<HMONITOR> {
+fn hold_of(window: HWND) -> Option<Hold> {
     if !is_on_screen(window) || is_shell_ui(window) {
         return None;
     }
+    let game = is_game(window);
+    (game || fills_monitor(window)).then(|| Hold {
+        monitor: monitor::of(window),
+        game,
+    })
+}
+
+fn fills_monitor(window: HWND) -> bool {
     let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
     let framed_maximized = is_framed_maximized(unsafe { IsZoomed(window) }.as_bool(), style);
 
-    let rect = window_rect(window)?;
-    let monitor = monitor::of(window);
-    let bounds = monitor::rect(monitor)?;
-
-    fills(rect, bounds, framed_maximized).then_some(monitor)
+    let (Some(rect), Some(bounds)) = (window_rect(window), monitor::rect(monitor::of(window)))
+    else {
+        return false;
+    };
+    fills(rect, bounds, framed_maximized)
 }
 
 // A maximized window with a frame overhangs the monitor by its invisible borders. Right after a
