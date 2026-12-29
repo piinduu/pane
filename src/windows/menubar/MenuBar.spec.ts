@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import type { BarInk } from '@/bindings/BarInk'
 import type { PageSettings } from '@/bindings/PageSettings'
 import MenuBar from './MenuBar.vue'
@@ -8,9 +8,11 @@ import MenuBar from './MenuBar.vue'
 const barInk = ref<BarInk | null>(null)
 const glassAllowed = ref(true)
 const settings = ref<PageSettings | null>(null)
+const inSight = ref(true)
 const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()))
 vi.mock('@/composables/useBarInk', () => ({ useBarInk: () => barInk }))
 vi.mock('@/composables/useGlass', () => ({ useGlass: () => glassAllowed }))
+vi.mock('@/composables/useInSight', () => ({ useInSight: () => inSight }))
 vi.mock('@/composables/useSettings', () => ({ useSettings: () => settings }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 
@@ -38,7 +40,20 @@ describe('MenuBar', () => {
       glass: true,
       widgets: ['hidden-icons', 'music', 'network', 'volume', 'battery', 'control-center'],
     }
+    inSight.value = true
     invoke.mockClear()
+  })
+
+  it('fades out for a fullscreen app and comes back after it', async () => {
+    const wrapper = mountBar()
+
+    inSight.value = false
+    await nextTick()
+    expect(wrapper.classes()).toContain('menubar--away')
+
+    inSight.value = true
+    await nextTick()
+    expect(wrapper.classes()).not.toContain('menubar--away')
   })
 
   it('starts with the Pane menu', () => {

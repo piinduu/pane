@@ -19,7 +19,7 @@ use std::time::Duration;
 use std::{panic, thread};
 
 use tauri::plugin::TauriPlugin;
-use tauri::{AppHandle, Manager, WebviewWindow, Wry};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
@@ -36,6 +36,12 @@ const DISPLAY_SETTLE_MS: u32 = 300;
 // Going back to League of Legends hides its window and focuses its launcher for some 20 ms. Freeing
 // the monitor right then would take the dock there and back, over the game.
 const RELEASE_SETTLE_MS: u32 = 400;
+
+// What the pages need to fade out (`--bar-fade` in `src/theme/tokens.css`), and a little more.
+const LEAVE_MS: u32 = 260;
+
+/// Tells the page of a bar whether it is to be seen, for it to fade in or out.
+const IN_SIGHT_EVENT: &str = "in-sight-changed";
 
 // The longest the dock waits for Explorer to turn on the taskbar's auto-hide.
 const TASKBAR_WAIT: Duration = Duration::from_secs(5);
@@ -64,6 +70,9 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 
 thread_local! {
     static HIDDEN: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    /// The bars that are fading out, still to be hidden.
+    static LEAVING: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    static LEAVE_TIMER: Cell<usize> = const { Cell::new(0) };
     static DISPLAY_TIMER: Cell<usize> = const { Cell::new(0) };
     static RELEASE_TIMER: Cell<usize> = const { Cell::new(0) };
     static SYNCING: Cell<bool> = const { Cell::new(false) };
@@ -182,6 +191,7 @@ fn set_shell(app: &AppHandle, shell: Shell) {
         Shell::Windows => {
             // A dock hidden by a fullscreen app is not ours to show again when it is brought back.
             HIDDEN.with_borrow_mut(|hidden| hidden.remove(dock::LABEL));
+            LEAVING.with_borrow_mut(|leaving| leaving.remove(dock::LABEL));
             dock::suspend(app);
             taskbar::cancel();
             taskbar::restore(&dir);
@@ -207,10 +217,18 @@ pub fn set_visible(window: &WebviewWindow, visible: bool) -> tauri::Result<()> {
     if let Err(error) = webview {
         log_error!("a webview could not change visibility: {error}");
     }
-    if visible {
-        window.show()
-    } else {
-        window.hide()
+    if !visible {
+        return window.hide();
+    }
+    window.show()?;
+    // Its page may have faded out before it was hidden.
+    tell_in_sight(window, true);
+    Ok(())
+}
+
+fn tell_in_sight(window: &WebviewWindow, in_sight: bool) {
+    if let Err(error) = window.emit_to(window.label(), IN_SIGHT_EVENT, in_sight) {
+        log_error!("{} could not be told to fade: {error}", window.label());
     }
 }
 
@@ -234,6 +252,10 @@ pub fn teardown(app: &AppHandle) {
         let _ = unsafe { KillTimer(None, timer) };
     }
     cancel_release();
+    let timer = LEAVE_TIMER.take();
+    if timer != 0 {
+        let _ = unsafe { KillTimer(None, timer) };
+    }
     fullscreen::unwatch();
     menubar::unregister_all(app);
     dock::unregister(app);
@@ -296,6 +318,7 @@ fn sync_monitors() {
     fullscreen::release();
     dock::place(app, appbar::Reserve::Always);
     HIDDEN.with_borrow_mut(|hidden| hidden.retain(|label| !destroyed.contains(label)));
+    LEAVING.with_borrow_mut(|leaving| leaving.retain(|label| !destroyed.contains(label)));
     backdrop::forget(app, &destroyed);
     SYNCING.set(false);
 
@@ -420,9 +443,15 @@ fn fit_fullscreen() {
         }
         let hidden_by_us = HIDDEN.with_borrow(|hidden| hidden.contains(&label));
 
-        let result = if cover && visible {
-            HIDDEN.with_borrow_mut(|hidden| hidden.insert(label.clone()));
-            set_visible(&window, false)
+        let leaving = LEAVING.with_borrow(|leaving| leaving.contains(&label));
+
+        let result = if leaving && !cover {
+            LEAVING.with_borrow_mut(|leaving| leaving.remove(&label));
+            tell_in_sight(&window, true);
+            Ok(())
+        } else if cover && visible && !leaving {
+            leave(&window);
+            Ok(())
         } else if !cover && hidden_by_us {
             HIDDEN.with_borrow_mut(|hidden| hidden.remove(&label));
             set_visible(&window, true)
@@ -432,5 +461,38 @@ fn fit_fullscreen() {
         if let Err(error) = result {
             log_error!("{label} could not change visibility: {error}");
         }
+    }
+}
+
+/// Lets the page of a bar fade out before its window is hidden.
+fn leave(window: &WebviewWindow) {
+    LEAVING.with_borrow_mut(|leaving| leaving.insert(window.label().to_owned()));
+    tell_in_sight(window, false);
+    let timer = unsafe { SetTimer(None, LEAVE_TIMER.get(), LEAVE_MS, Some(on_faded_out)) };
+    LEAVE_TIMER.set(timer);
+    if timer == 0 {
+        log_error!("the end of a fade could not be scheduled");
+        hide_faded_out();
+    }
+}
+
+unsafe extern "system" fn on_faded_out(_window: HWND, _msg: u32, timer: usize, _time: u32) {
+    let _ = unsafe { KillTimer(None, timer) };
+    LEAVE_TIMER.set(0);
+    hide_faded_out();
+}
+
+fn hide_faded_out() {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    for label in LEAVING.take() {
+        let Some(window) = app.get_webview_window(&label) else {
+            continue;
+        };
+        if let Err(error) = set_visible(&window, false) {
+            log_error!("{label} could not be hidden: {error}");
+        }
+        HIDDEN.with_borrow_mut(|hidden| hidden.insert(label));
     }
 }

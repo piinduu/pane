@@ -4,6 +4,7 @@ import type { Ink } from '@/bindings/Ink'
 import type { Widget } from '@/bindings/Widget'
 import { useBarInk } from '@/composables/useBarInk'
 import { useGlass } from '@/composables/useGlass'
+import { useInSight } from '@/composables/useInSight'
 import { useSettings } from '@/composables/useSettings'
 import { closeFlyoutAndHiddenIcons } from '@/windows/flyout/control'
 import BatteryWidget from './BatteryWidget.vue'
@@ -27,6 +28,7 @@ const WIDGETS: Record<Widget, Component> = {
 const settings = useSettings()
 const widgets = computed(() => settings.value?.widgets ?? [])
 const barInk = useBarInk()
+const inSight = useInSight()
 const glassAllowed = useGlass()
 // Without it the bar is solid: text of the wrong colour on the bare wallpaper could not be read.
 const ink = computed(() => (glassAllowed.value ? barInk.value : null))
@@ -39,7 +41,7 @@ function inkClasses(end?: Ink) {
 <template>
   <header
     class="menubar"
-    :class="{ 'menubar--clear': ink }"
+    :class="{ 'menubar--clear': ink, 'menubar--away': !inSight }"
     @pointerdown="closeFlyoutAndHiddenIcons"
   >
     <PaneMenuButton :class="inkClasses(ink?.left)" />
@@ -60,6 +62,11 @@ function inkClasses(end?: Ink) {
   padding: 0 12px;
   background: var(--glass-solid);
   border-bottom: 1px solid var(--glass-border);
+  transition: opacity var(--bar-fade);
+}
+
+.menubar--away {
+  opacity: 0;
 }
 
 .menubar--clear {

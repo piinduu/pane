@@ -29,6 +29,8 @@ vi.mock('@/composables/useDockGlide', () => ({
   isLeaving: () => false,
   GLIDE_MS: 200,
 }))
+const inSight = ref(true)
+vi.mock('@/composables/useInSight', () => ({ useInSight: () => inSight }))
 const moving = ref(false)
 let moveDock: () => void
 vi.mock('@/composables/useDockMove', () => ({
@@ -457,6 +459,22 @@ describe('AppDock', () => {
     moving.value = false
     await nextTick()
     expect(wrapper.get('.frame').classes()).not.toContain('frame--moving')
+  })
+
+  it('fades out for a fullscreen app with nothing past the dock, and comes back after it', async () => {
+    const wrapper = mount(AppDock)
+    await appButtons(wrapper)[0]!.trigger('pointerenter')
+    await flushPromises()
+
+    inSight.value = false
+    await flushPromises()
+    expect(wrapper.get('.frame').classes()).toContain('frame--away')
+    expect(wrapper.find('.dock__name').exists()).toBe(false)
+    expect(lastShown()).toBe(0)
+
+    inSight.value = true
+    await nextTick()
+    expect(wrapper.get('.frame').classes()).not.toContain('frame--away')
   })
 
   it('shows nothing past the dock when the page is hidden with the mouse over it', async () => {

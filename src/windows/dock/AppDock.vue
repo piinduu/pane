@@ -11,6 +11,7 @@ import { GLIDE_MS, isLeaving, markLeaving, useDockGlide } from '@/composables/us
 import { useDockMove } from '@/composables/useDockMove'
 import { useDockScale } from '@/composables/useDockScale'
 import { useGlass } from '@/composables/useGlass'
+import { useInSight } from '@/composables/useInSight'
 import { closeFlyoutAndHiddenIcons } from '@/windows/flyout/control'
 import DockPreviews from './DockPreviews.vue'
 import type { ShownArea } from '@/bindings/ShownArea'
@@ -162,6 +163,8 @@ function closePreviews() {
 
 // What showed above the dock stays behind on the monitor it leaves.
 const moving = useDockMove(forgetHover)
+const inSight = useInSight()
+watch(inSight, forgetHover)
 
 // Start opens just above the dock, where its name would show under it, so the name hides until
 // the mouse leaves.
@@ -352,7 +355,10 @@ function centreOf(button: HTMLElement): number {
     v-if="apps"
     ref="frame"
     class="frame"
-    :class="[{ 'frame--moving': moving }, glass && ['frame--glass', `frame--${glass.tone}`]]"
+    :class="[
+      { 'frame--moving': moving, 'frame--away': !inSight },
+      glass && ['frame--glass', `frame--${glass.tone}`],
+    ]"
     :style="{ '--dock-glide': `${GLIDE_MS}ms` }"
   >
     <span
@@ -470,8 +476,12 @@ function centreOf(button: HTMLElement): number {
   width: max-content;
   padding: 0 var(--dock-room-x);
   transition:
-    opacity var(--motion-enter) var(--motion-ease),
+    opacity var(--bar-fade),
     color var(--dock-glass-fade);
+}
+
+.frame--away {
+  opacity: 0;
 }
 
 /* Gone at once, and back with a fade once it is on the other monitor. */
